@@ -4,28 +4,26 @@
 
 egui/eframe Windows desktop system monitor. Displays CPU, GPU, memory, disk, and network stats as live cards with per-metric accent colours, a ping latency panel, an FPS overlay, and a system tray icon. Metrics from sysinfo (general stats), WMI (hardware temps), ETW (FPS counting), and WGC/DX11 (GPU capture).
 
-> **Agent context.** Lines beginning with `@` are absolute file paths (one per line; paths may
-> contain spaces). Claude Code loads them automatically. All other agents (Codex, Copilot, etc.): read
-> every `@` file now, before doing any work. The *Read before you…* table is **not** loaded up front:
-> open the named note when your task matches the row, before you change anything in that area.
+> **Agent context. Do this first, whichever AI tool you are.** Before any other work, open every file
+> listed under *Read at session start* with your file-read tool. They are **not** loaded automatically.
+> If one cannot be read, tell the user instead of carrying on without it.
+> The *Read before you…* table is read on demand: open the named note when your task matches the row,
+> before you change anything in that area.
 
-## Always loaded
+## Read at session start
 
-@c:\_repos\Obsidian\Notes\Claude\Reference\Author-Version-Standards.md
-@c:\_repos\Obsidian\Notes\Claude\Reference\Core-Rules.md
-@c:\_repos\Obsidian\Notes\Claude\Reference\Core-Rules-Rust.md
-@c:\_repos\Obsidian\Notes\Claude\Projects\BS-ComputerMonitor Claude Context.md
+- `c:\_repos\Obsidian\Notes\Claude\Reference\Core-Rules.md`
+- `c:\_repos\Obsidian\Notes\Claude\Reference\Core-Rules-Rust.md`
+- `c:\_repos\Obsidian\Notes\Claude\Projects\BS-ComputerMonitor Claude Context.md`
 
 ## Read before you…
 
 | Before you… | Read (path under `c:\_repos\Obsidian\Notes\Claude\`) |
 |---|---|
+| create a source file or script, or set a version | `Reference/Author-Version-Standards.md` |
 | change UI, layout, themes, settings persistence or app architecture | `Reference/Rust-Desktop-Standards.md` (the matching section) |
 | call a Windows API, touch audio, capture or displays, or spawn a process | `Reference/Windows-Platform-Gotchas.md` (the matching section) |
 | recommend an architecture, a dependency or a pattern | search `Reference/Cross-Project-Anti-Patterns.md` |
-
-Until 2026-09-19 these standards were `@`-loaded in full at every session start. See
-`Reference/Multi-Tool-AI-Setup.md` rule 6 for the two-tier loading and its budget.
 
 ## Pinned dependency versions — do not change without a concrete reason
 
