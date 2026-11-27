@@ -51,8 +51,21 @@ pub fn show_grid(
         // below FPS visibly bounce.
         let bar  = Some(if fps_gaming(fps) { (fps.fps / 120.0 * 100.0).clamp(0.0, 100.0) } else { 0.0 });
         let hist = app.hist_fps.as_vec();
+        let top  = ui.cursor().top();
         compact_row(ui, &app.theme, "FPS", app.theme.accent_net, &val, col, fs,
             bar, &sub, &hist, 120.0, None);
+        if fps_gaming(fps) && !fps.window_title.is_empty() {
+            let rect = Rect::from_min_max(
+                egui::pos2(ui.max_rect().left(), top),
+                egui::pos2(ui.max_rect().right(), ui.cursor().top()),
+            );
+            let hint = if fps.low_1pct_fps.is_some() {
+                format!("{}\n1% low: frame rate of the slowest 1% of recent frames", fps.window_title)
+            } else {
+                format!("{}\n1% low needs the app to run as Administrator", fps.window_title)
+            };
+            ui.interact(rect, ui.id().with("fps_title"), Sense::hover()).on_hover_text(hint);
+        }
     });
     draw_card_anim(ui, app, 1, |ui, app| {
         let val  = compact_gpu_val(snap);
@@ -472,11 +485,16 @@ fn compact_fps_color(app: &MonitorApp, fps: &FpsSnapshot) -> Color32 {
     else                     { app.theme.crit }
 }
 fn compact_fps_sub(fps: &FpsSnapshot) -> String {
-    if fps_gaming(fps) && !fps.window_title.is_empty() {
-        let t = &fps.window_title;
-        if t.chars().count() > 18 { format!("{}…", t.chars().take(17).collect::<String>()) } else { t.clone() }
-    } else {
-        "no game".into()
+    if fps_gaming(fps) { fps_detail(fps.fps, fps.low_1pct_fps) } else { "no game".into() }
+}
+
+/// "16.7 ms · 1% 48": frame time always, the 1% low when ETW measured one. The window title
+/// moved to the card's hover, where it isn't cut to 18 characters.
+fn fps_detail(fps: f32, low_1pct: Option<f32>) -> String {
+    let ms = if fps > 0.0 { 1000.0 / fps } else { 0.0 };
+    match low_1pct {
+        Some(low) => format!("{ms:.1} ms · 1% {low:.0}"),
+        None => format!("{ms:.1} ms"),
     }
 }
 
@@ -607,3 +625,20 @@ fn compact_ping_sub(ping: &PingSnapshot) -> String {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fps_detail_shows_frame_time_and_the_low_only_when_measured() {
+        assert_eq!(fps_detail(60.0, Some(48.4)), "16.7 ms · 1% 48");
+        assert_eq!(fps_detail(144.0, None), "6.9 ms");
+    }
+
+    #[test]
+    fn cpu_sub_labels_the_base_clock_when_there_is_no_live_one() {
+        assert_eq!(cpu_sub(Some(3412), 2400, 16), "3.4 GHz · 16c");
+        assert_eq!(cpu_sub(None, 2400, 16), "base 2.4 GHz · 16c");
+    }
+}

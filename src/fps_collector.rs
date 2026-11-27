@@ -27,6 +27,50 @@ pub fn start(fps: Arc<RwLock<FpsSnapshot>>) {
         .expect("failed to spawn fps thread");
 }
 
+/// Frame times kept per process for the 1% low: ~7 s at 144 fps, ~17 s at 60.
+const FRAME_WINDOW: usize = 1000;
+
+/// Fewest frames before a 1% low is reported; below that the slowest 1% is a single outlier.
+const MIN_FRAMES_FOR_LOW: usize = 100;
+
+/// "1% low" as overlays report it: the frame rate of the average of the slowest 1% of frame
+/// times (at least one frame). `None` until [`MIN_FRAMES_FOR_LOW`] frames have been seen.
+fn one_percent_low(frame_ms: &[f32]) -> Option<f32> {
+    if frame_ms.len() < MIN_FRAMES_FOR_LOW {
+        return None;
+    }
+    let mut sorted = frame_ms.to_vec();
+    sorted.sort_unstable_by(|a, b| b.total_cmp(a));
+    let k = (sorted.len() / 100).max(1);
+    let mean = sorted[..k].iter().sum::<f32>() / k as f32;
+    (mean > 0.0).then(|| 1000.0 / mean)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_percent_low_is_the_rate_of_the_slowest_frames() {
+        let mut frames = vec![16.7_f32; 99];
+        frames.push(50.0);
+        let low = one_percent_low(&frames).unwrap();
+        assert!((low - 20.0).abs() < 0.01, "got {low}");
+
+        // 1000 frames: the slowest 10 are averaged.
+        let mut frames = vec![10.0_f32; 990];
+        frames.extend([20.0_f32; 5]);
+        frames.extend([30.0_f32; 5]);
+        assert!((one_percent_low(&frames).unwrap() - 40.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn one_percent_low_waits_for_enough_frames() {
+        assert_eq!(one_percent_low(&[16.7; 99]), None);
+        assert_eq!(one_percent_low(&[]), None);
+    }
+}
+
 // ── Windows implementation ────────────────────────────────────────────────────
 
 #[cfg(windows)]
@@ -90,6 +134,12 @@ mod inner {
         last_total: u64,
         last_sample: Instant,
         last_present: Instant,
+        /// The previous present's ETW timestamp (100 ns units); 0 before the first.
+        last_ts: i64,
+        /// The last [`super::FRAME_WINDOW`] frame times in ms, from the events' own timestamps:
+        /// real-time ETW delivers events in batches, so the callback's clock can't time a frame.
+        /// Allocated once at insert, so the callback never grows it.
+        frame_ms: std::collections::VecDeque<f32>,
     }
 
     struct EtwState {
@@ -137,11 +187,23 @@ mod inner {
             return;
         }
         let now = Instant::now();
+        let ts = r.EventHeader.TimeStamp;
         let mut map = state.presents.lock();
         map.entry(pid)
             .and_modify(|e| {
                 e.total += 1;
                 e.last_present = now;
+                if e.last_ts > 0 {
+                    let ms = (ts - e.last_ts) as f32 / 10_000.0;
+                    // A gap of a second or more is a pause, not a frame.
+                    if ms > 0.0 && ms < 1000.0 {
+                        if e.frame_ms.len() == super::FRAME_WINDOW {
+                            e.frame_ms.pop_front();
+                        }
+                        e.frame_ms.push_back(ms);
+                    }
+                }
+                e.last_ts = ts;
             })
             .or_insert_with(|| PresentEntry {
                 name: proc_name(pid),
@@ -149,6 +211,8 @@ mod inner {
                 last_total: 0,
                 last_sample: now,
                 last_present: now,
+                last_ts: ts,
+                frame_ms: std::collections::VecDeque::with_capacity(super::FRAME_WINDOW),
             });
     }
 
@@ -316,11 +380,12 @@ mod inner {
             let fg_pid = foreground_pid(unsafe { GetForegroundWindow() })
                 .filter(|&pid| pid != state.own_pid);
 
-            let (top_fps, top_name) = {
+            let (top_fps, top_name, frames) = {
                 let mut map = state.presents.lock();
 
                 let mut best: f32 = 0.0;
                 let mut best_name = String::new();
+                let mut best_pid = 0u32;
                 let mut fg_seen = false;
                 let mut fg_fps: f32 = 0.0;
                 let mut fg_name = String::new();
@@ -344,23 +409,30 @@ mod inner {
                     if fps > best {
                         best = fps;
                         best_name = entry.name.clone();
+                        best_pid = pid;
                     }
                 }
 
                 // Evict processes quiet for 5+ seconds
                 map.retain(|_, e| now.duration_since(e.last_present) < Duration::from_secs(5));
 
-                match fg_pid {
-                    Some(_) if fg_seen => (fg_fps, fg_name),
-                    Some(_) => (0.0, String::new()),
-                    None => (best, best_name),
-                }
+                let (fps, name, pid) = match fg_pid {
+                    Some(pid) if fg_seen => (fg_fps, fg_name, pid),
+                    Some(_) => (0.0, String::new(), 0),
+                    None => (best, best_name, best_pid),
+                };
+                // Copied out so the percentile work happens after the lock is released.
+                let frames: Vec<f32> =
+                    map.get(&pid).map(|e| e.frame_ms.iter().copied().collect()).unwrap_or_default();
+                (fps, name, frames)
             };
+            let low = if top_fps > 1.0 { super::one_percent_low(&frames) } else { None };
 
             if let Ok(mut g) = shared.write() {
                 g.fps = top_fps;
                 g.active = top_fps > 1.0;
                 g.window_title = if top_fps > 1.0 { top_name } else { String::new() };
+                g.low_1pct_fps = low;
             }
         }
     }

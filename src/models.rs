@@ -210,6 +210,9 @@ pub struct FpsSnapshot {
     pub window_title: String,
     /// True when a capture session is actively running.
     pub active: bool,
+    /// Frame rate of the slowest 1% of recent frames. ETW (elevated) only: WGC delivers a
+    /// frame only when the window's content changed, so its timing isn't frame time.
+    pub low_1pct_fps: Option<f32>,
 }
 
 // ── Temperatures ──────────────────────────────────────────────────────────────

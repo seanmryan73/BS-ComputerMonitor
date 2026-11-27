@@ -27,7 +27,7 @@ Only run it if you trust this source. You can also read the code and build it yo
 |------|---------|
 | CPU | Usage %, live clock speed (GHz, as Task Manager shows it), core count, sparkline, session peak |
 | Memory | Usage %, used / total, sparkline, session peak |
-| FPS | Foreground game/app frame rate, window title (toggleable) |
+| FPS | Foreground game/app frame rate, frame time (ms), 1% low (when run as Administrator), window title on hover (toggleable) |
 | GPU | Utilization %, VRAM used / total, sparkline, session peak (toggleable) |
 | Network | RX / TX speeds, bandwidth fill bar vs configurable cap, sparkline (toggleable) |
 | Disk | Windows drive (C:) usage %, free space, every drive on hover, sparkline, session peak (toggleable) |
