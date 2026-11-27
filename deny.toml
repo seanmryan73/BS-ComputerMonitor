@@ -9,7 +9,12 @@ targets = ["x86_64-pc-windows-msvc"]
 # Unmaintained: fail only for crates this app depends on directly - a transitive one (egui's paste,
 # ttf-parser) is egui's to replace, and failing on it blocks every push for something you can't fix.
 unmaintained = "workspace"
-ignore = []
+ignore = [
+    # chrono is unmaintained (no fixed version; jiff or time suggested). Unmaintained, not a
+    # vulnerability: logging.rs only formats local timestamps with it. Ignored 2026-11-26 so the gate
+    # stays meaningful; replacing it is a next action. Re-check by 2027-02-26.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no fix; log timestamps only; replace by 2027-02-26" },
+]
 
 [licenses]
 allow = [

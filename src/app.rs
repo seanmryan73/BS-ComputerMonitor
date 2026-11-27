@@ -94,39 +94,42 @@ fn describe_changes(before: Option<&str>, after: &str) -> String {
 }
 
 /// Persisted user config — card visibility + window opacity + display mode.
+///
+/// A missing key takes its value from the hand-written `Default` (struct-level `serde(default)`),
+/// so an old file, a first run and a reset agree, except for the two TOP flags below.
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CardVisibility {
     pub show_fps:  bool,
     pub show_gpu:  bool,
     pub show_net:  bool,
     pub show_disk: bool,
     pub show_temp: bool,
-    #[serde(default = "default_true")]
     pub show_ping: bool,
-    #[serde(default = "default_opacity")]
     pub opacity: f32,
-    #[serde(default = "default_compact_font_size")]
     pub compact_font_size: f32,
     #[serde(skip)]
     pub always_on_top: bool,
     #[serde(skip)]
     pub passthrough_mode: bool,
     /// Index into the DXGI hardware adapter list for the GPU card. Persisted.
-    #[serde(default)]
     pub selected_gpu_index: usize,
     /// Bandwidth cap in Megabits/sec — sets 100% on the NET fill bar and health colours.
-    #[serde(default = "default_net_cap_mbps")]
     pub net_cap_mbps: f32,
-    #[serde(default)]
     pub theme_id: ThemeId,
-    #[serde(default = "default_ping_target")]
     pub ping_target: String,
     /// Off when missing from an existing config.json, so an upgrade doesn't grow the window;
-    /// a first run gets them on through `Default`.
+    /// a first run and a reset get them on through `Default`. The field-level `serde(default)`
+    /// overrides the struct-level one on purpose: a recorded outlier from the vault's
+    /// one-source-of-defaults rule (project note § Accepted outliers).
     #[serde(default)]
     pub show_top_cpu: bool,
     #[serde(default)]
     pub show_top_mem: bool,
+    /// Set when config.json exists but could not be read at launch (a sharing violation, an AV
+    /// scanner). Its bytes are intact, so nothing saves over it this session; a reset keeps it.
+    #[serde(skip)]
+    pub read_only: bool,
 }
 
 /// Number of optional cards — one animation slot each, in [`CardVisibility::shown`] order.
@@ -170,12 +173,6 @@ impl CardVisibility {
     }
 }
 
-fn default_opacity() -> f32 { 1.0 }
-fn default_compact_font_size() -> f32 { 22.0 }
-fn default_net_cap_mbps() -> f32 { 1000.0 }
-fn default_true() -> bool { true }
-fn default_ping_target() -> String { "1.1.1.1".into() }
-
 /// Per-card collapse animation state for the optional cards, slotted as [`CardVisibility::shown`].
 pub struct CardAnim {
     /// Visual scale: 0.0 = fully collapsed/hidden, 1.0 = fully shown.
@@ -209,7 +206,27 @@ impl Default for CardVisibility {
             ping_target: "1.1.1.1".into(),
             show_top_cpu: true,
             show_top_mem: true,
+            read_only: false,
         }
+    }
+}
+
+/// Renames a config that failed to parse to `<name>.corrupt-<stamp>[-n]`, never over an
+/// earlier one, so the next save can't destroy the only copy of the user's settings.
+fn quarantine(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let mut n = 0u32;
+    loop {
+        let mut name = path.as_os_str().to_os_string();
+        name.push(format!(".corrupt-{stamp}"));
+        if n > 0 { name.push(format!("-{n}")); }
+        let target = std::path::PathBuf::from(name);
+        // rename replaces an existing file on Windows, so check first.
+        if !target.exists() {
+            std::fs::rename(path, &target)?;
+            return Ok(target);
+        }
+        n += 1;
     }
 }
 
@@ -233,14 +250,45 @@ impl CardVisibility {
                 }
             }
         }
-        // A missing file is normal (first run); a parse failure means the file is
-        // corrupt — warn so the user knows why their settings reset.
-        let path = read_from;
-        let Ok(s) = std::fs::read_to_string(&path) else { return Self::default() };
-        serde_json::from_str(&s).unwrap_or_else(|e| {
-            log::warn!("failed to parse {}: {e}; resetting to defaults", path.display());
-            Self::default()
-        })
+        Self::load_from(&read_from)
+    }
+
+    /// Missing: defaults, saved normally (first run). Unreadable: defaults, and `read_only` so the
+    /// intact file is never written over. Corrupt: quarantined first, then defaults that save.
+    /// (Vault Rust-Persistence-Patterns § A config file you could not read.)
+    fn load_from(path: &std::path::Path) -> Self {
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(e) => {
+                log::warn!(
+                    "could not read {}: {e}; using defaults, and not saving settings this session so the file is kept",
+                    path.display()
+                );
+                return Self { read_only: true, ..Self::default() };
+            }
+        };
+        match serde_json::from_slice(&bytes) {
+            Ok(v) => v,
+            // serde's message carries the line and column.
+            Err(e) => match quarantine(path) {
+                Ok(moved) => {
+                    log::warn!(
+                        "{} is not valid settings ({e}); moved it to {} and using defaults",
+                        path.display(),
+                        moved.display()
+                    );
+                    Self::default()
+                }
+                Err(qe) => {
+                    log::warn!(
+                        "{} is not valid settings ({e}) and could not be moved aside ({qe}); using defaults without saving this session",
+                        path.display()
+                    );
+                    Self { read_only: true, ..Self::default() }
+                }
+            },
+        }
     }
 
     pub fn save(&self) {
@@ -248,6 +296,14 @@ impl CardVisibility {
             log::warn!("APPDATA is not set; settings not saved");
             return;
         };
+        self.save_to(&path);
+    }
+
+    fn save_to(&self, path: &std::path::Path) {
+        if self.read_only {
+            log::warn!("settings not saved: {} could not be read at launch, so it is left as it was", path.display());
+            return;
+        }
         let json = match serde_json::to_string_pretty(self) {
             Ok(j) => j,
             Err(e) => {
@@ -255,8 +311,8 @@ impl CardVisibility {
                 return;
             }
         };
-        let before = std::fs::read_to_string(&path).ok();
-        match write_atomic(&path, &json) {
+        let before = std::fs::read_to_string(path).ok();
+        match write_atomic(path, &json) {
             Ok(()) => log::info!("settings saved: {}", describe_changes(before.as_deref(), &json)),
             Err(e) => log::warn!("could not save settings to {}: {e}", path.display()),
         }
@@ -326,7 +382,9 @@ pub struct MonitorApp {
 
 impl MonitorApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let initial_theme_id = CardVisibility::load().theme_id;
+        // Read once: a second load would find a quarantined file gone and get plain defaults.
+        let vis_init = CardVisibility::load();
+        let initial_theme_id = vis_init.theme_id;
         let theme = Theme::from_id(initial_theme_id);
         theme.apply(&cc.egui_ctx);
 
@@ -337,7 +395,6 @@ impl MonitorApp {
 
         let ping = Arc::new(RwLock::new(PingSnapshot::default()));
 
-        let vis_init = CardVisibility::load();
         let ping_target_shared = Arc::new(RwLock::new(vis_init.ping_target.clone()));
         ping_collector::start(Arc::clone(&ping), Arc::clone(&ping_target_shared));
         let card_anim_init  = CardAnim::new(&vis_init);
@@ -824,5 +881,75 @@ mod tests {
         assert!(!old.show_top_cpu && !old.show_top_mem);
         let fresh = CardVisibility::default();
         assert!(fresh.show_top_cpu && fresh.show_top_mem);
+    }
+
+    #[test]
+    fn an_empty_config_matches_default_except_the_top_cards() {
+        let parsed: CardVisibility = serde_json::from_str("{}").unwrap();
+        let expected = CardVisibility { show_top_cpu: false, show_top_mem: false, ..CardVisibility::default() };
+        assert_eq!(
+            serde_json::to_value(&parsed).unwrap(),
+            serde_json::to_value(&expected).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_config_missing_a_card_flag_keeps_its_other_settings() {
+        let vis: CardVisibility =
+            serde_json::from_str(r#"{"show_gpu":false,"theme_id":"Washi","opacity":0.5}"#).unwrap();
+        assert!(vis.show_fps, "missing key takes Default");
+        assert!(!vis.show_gpu);
+        assert!(vis.theme_id == ThemeId::Washi);
+        assert_eq!(vis.opacity, 0.5);
+    }
+
+    #[test]
+    fn a_missing_config_loads_defaults_and_saves() {
+        let dir = scratch_dir("load-missing");
+        let path = dir.join("config.json");
+        let vis = CardVisibility::load_from(&path);
+        assert!(!vis.read_only);
+        vis.save_to(&path);
+        assert!(path.exists(), "first run must be able to save");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_corrupt_config_is_quarantined_before_defaults_save_over_it() {
+        let dir = scratch_dir("load-corrupt");
+        let path = dir.join("config.json");
+        for _ in 0..2 {
+            write_atomic(&path, "{not json").unwrap();
+            let vis = CardVisibility::load_from(&path);
+            assert!(!vis.read_only, "a corrupt file may be repaired by the next save");
+            assert!(!path.exists(), "moved aside");
+        }
+        let kept: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+        assert_eq!(kept.len(), 2, "a second quarantine in the same second must not overwrite the first");
+        for k in &kept {
+            assert!(k.file_name().unwrap().to_string_lossy().starts_with("config.json.corrupt-"));
+            assert_eq!(std::fs::read_to_string(k).unwrap(), "{not json");
+        }
+        CardVisibility::default().save_to(&path);
+        assert!(path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_unreadable_config_is_never_written_over() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = scratch_dir("load-locked");
+        let path = dir.join("config.json");
+        write_atomic(&path, r#"{"theme_id":"Washi"}"#).unwrap();
+        // share_mode(0): any other open fails with a sharing violation, as with an AV scanner.
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let mut vis = CardVisibility::load_from(&path);
+        drop(lock);
+        assert!(vis.read_only);
+        vis.theme_id = ThemeId::Jizo;
+        vis.save_to(&path);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"theme_id":"Washi"}"#);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

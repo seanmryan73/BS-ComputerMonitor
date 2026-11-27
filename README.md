@@ -128,11 +128,11 @@ Config
 | No disk I/O speeds | sysinfo 0.32 limitation | Windows `DeviceIoControl` + `DISK_PERFORMANCE` or `pdh` crate |
 | GPU util may show N/A | Needs WDDM 2.7+ and admin | DXGI / nvml-wrapper fallback |
 | Temps may be empty | Needs admin or compatible sensors | LHM/OHM WMI provider fallback |
-| RTX 50-series (Blackwell) GPU util | PDH engine name may differ from `"3d"` | Diagnostic needed — see plan.md |
+| RTX 50-series (Blackwell) GPU util | PDH engine name may differ from `"3d"` | Diagnostic needed |
 
 ## Roadmap
 
-See [plan.md](plan.md) for the detailed backlog.
+Bugs and requests go in [Issues](https://github.com/seanmryan73/BS-ComputerMonitor/issues).
 
 ## License
 

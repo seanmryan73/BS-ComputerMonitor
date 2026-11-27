@@ -298,9 +298,11 @@ fn button_row(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>) {
                 .min_size(size);
             if ui.add(confirm).clicked() {
                 // Build the fresh value and drop the lock before saving: save() does file I/O.
-                let fresh = CardVisibility::default();
+                let mut fresh = CardVisibility::default();
                 match card_vis.lock() {
                     Ok(mut vis) => {
+                        // An unreadable config stays untouched through a reset too.
+                        fresh.read_only = vis.read_only;
                         *vis = fresh.clone();
                         drop(vis);
                         fresh.save();

@@ -77,7 +77,7 @@ pub fn show(
 fn close_btn(ui: &mut Ui, theme: &Theme) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     let color = if resp.hovered() {
-        egui::Color32::from_rgb(220, 60, 60)
+        theme.crit
     } else {
         theme.text_subtle
     };
