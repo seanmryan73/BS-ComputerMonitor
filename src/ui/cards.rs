@@ -82,10 +82,21 @@ pub fn show_grid(
         let val  = compact_disk_val(snap);
         let col  = compact_disk_color(app, snap);
         let sub  = compact_disk_sub(snap);
-        let bar  = snap.disks.first().map(|d| d.usage_percent());
+        let bar  = snap.system_disk().map(|d| d.usage_percent());
         let hist = app.hist_disk.as_vec();
+        let top  = ui.cursor().top();
         compact_row(ui, &app.theme, "DISK", app.theme.accent_disk, &val, col, fs,
             bar, &sub, &hist, 100.0, Some(app.peak_disk));
+        // Every drive on hover; the card itself shows the Windows drive.
+        if snap.disks.len() > 1 {
+            let rect = Rect::from_min_max(
+                egui::pos2(ui.max_rect().left(), top),
+                egui::pos2(ui.max_rect().right(), ui.cursor().top()),
+            );
+            let theme = &app.theme;
+            ui.interact(rect, ui.id().with("disk_list"), Sense::hover())
+                .on_hover_ui(|ui| disk_tooltip(ui, theme, snap));
+        }
     });
     draw_card_anim(ui, app, 4, |ui, app| {
         let val  = compact_temp_val(snap);
@@ -315,8 +326,16 @@ fn compact_cpu_color(app: &MonitorApp, snap: &SystemSnapshot) -> Color32 {
     if p >= 85.0 { app.theme.crit } else if p >= 60.0 { app.theme.warn } else { app.theme.accent_cpu }
 }
 fn compact_cpu_sub(snap: &SystemSnapshot) -> String {
-    let ghz = snap.cpu.frequency_mhz as f32 / 1000.0;
-    format!("{ghz:.1} GHz · {}c", snap.cpu.logical_cores)
+    cpu_sub(snap.cpu.live_mhz, snap.cpu.frequency_mhz, snap.cpu.logical_cores)
+}
+
+/// Live clock when PDH has it; otherwise the base clock, labelled as such, because on Windows
+/// sysinfo's figure never moves with load.
+fn cpu_sub(live_mhz: Option<u64>, base_mhz: u64, cores: usize) -> String {
+    match live_mhz {
+        Some(mhz) => format!("{:.1} GHz · {cores}c", mhz as f32 / 1000.0),
+        None => format!("base {:.1} GHz · {cores}c", base_mhz as f32 / 1000.0),
+    }
 }
 
 fn compact_mem_val(snap: &SystemSnapshot) -> String {
@@ -496,10 +515,10 @@ fn compact_net_sub(snap: &SystemSnapshot) -> String {
 }
 
 fn compact_disk_val(snap: &SystemSnapshot) -> String {
-    snap.disks.first().map(|d| format!("{:.0}%", d.usage_percent())).unwrap_or_else(|| "—".into())
+    snap.system_disk().map(|d| format!("{:.0}%", d.usage_percent())).unwrap_or_else(|| "—".into())
 }
 fn compact_disk_color(app: &MonitorApp, snap: &SystemSnapshot) -> Color32 {
-    snap.disks.first()
+    snap.system_disk()
         .map(|d| {
             let p = d.usage_percent();
             if p >= 95.0 { app.theme.crit } else if p >= 85.0 { app.theme.warn } else { app.theme.accent_disk }
@@ -507,10 +526,26 @@ fn compact_disk_color(app: &MonitorApp, snap: &SystemSnapshot) -> Color32 {
         .unwrap_or(app.theme.text_subtle)
 }
 fn compact_disk_sub(snap: &SystemSnapshot) -> String {
-    snap.disks.first().map(|d| {
+    snap.system_disk().map(|d| {
         let free = d.total_bytes.saturating_sub(d.used_bytes);
-        format!("{} free", fmt_bytes(free))
+        format!("{} {} free", d.mount.trim_end_matches('\\'), fmt_bytes(free))
     }).unwrap_or_default()
+}
+
+fn disk_tooltip(ui: &mut Ui, theme: &crate::theme::Theme, snap: &SystemSnapshot) {
+    use egui::RichText;
+    let mono = |s: String| RichText::new(s).monospace().color(theme.text_primary);
+    egui::Grid::new("disk_tooltip").num_columns(3).spacing([14.0, 2.0]).show(ui, |ui| {
+        for d in &snap.disks {
+            ui.label(mono(d.mount.trim_end_matches('\\').to_owned()));
+            ui.label(mono(format!("{:.0}%", d.usage_percent())));
+            let free = d.total_bytes.saturating_sub(d.used_bytes);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(mono(format!("{} free", fmt_bytes(free))))
+            });
+            ui.end_row();
+        }
+    });
 }
 
 fn compact_temp_val(snap: &SystemSnapshot) -> String {

@@ -17,6 +17,7 @@ use egui::{
 
 use crate::{
     app::CardVisibility,
+    models::{auto_adapter, resolve_adapter, GpuAdapter},
     theme::{contrast, Theme, ThemeId},
 };
 
@@ -96,7 +97,7 @@ pub fn show(
     card_vis: Arc<Mutex<CardVisibility>>,
     initial_pos: Option<egui::Pos2>,
     is_elevated: bool,
-    gpu_names: Vec<String>,
+    gpu_names: Vec<GpuAdapter>,
 ) {
     let close_id = Id::new(CLOSE_ID);
     if ctx.data(|d| d.get_temp::<bool>(close_id).unwrap_or(false)) {
@@ -346,7 +347,7 @@ fn button_row(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>) {
 
 // ── SETTINGS tab ──────────────────────────────────────────────────────────────
 
-fn settings_tab(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>, gpu_names: &[String]) {
+fn settings_tab(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>, gpu_names: &[GpuAdapter]) {
     fold(ui, look, "theme", "THEME", true, |ui| theme_grid(ui, look, card_vis));
     fold(ui, look, "cards", "VISIBLE CARDS", true, |ui| {
         visible_cards(ui, look, card_vis)
@@ -482,36 +483,42 @@ fn appearance(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>) {
     }
 }
 
-fn gpu_adapter(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>, gpu_names: &[String]) {
+fn gpu_adapter(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>, gpus: &[GpuAdapter]) {
     let t = look.t;
-    match gpu_names {
+    match gpus {
         [] => {
             ui.label(mono("Detecting…", look.hint, 11.0));
         }
         [only] => {
-            ui.label(mono(only.as_str(), t.text_primary, 11.5));
+            ui.label(mono(only.name.as_str(), t.text_primary, 11.5));
             ui.label(mono("Only one GPU detected", look.hint, 10.5));
         }
         _ => {
             let Ok(mut vis) = card_vis.lock() else { return };
-            let clamped = vis.selected_gpu_index.min(gpu_names.len().saturating_sub(1));
-            let selected_name = gpu_names.get(clamped).cloned().unwrap_or_default();
-            let prev = vis.selected_gpu_index;
+            let auto_name = &gpus[auto_adapter(gpus)].name;
+            let auto_label = format!("Auto ({auto_name})");
+            // A legacy index pick shows as that adapter until the user picks again.
+            let current = match &vis.gpu_adapter {
+                None if vis.selected_gpu_index == 0 => None,
+                _ => Some(resolve_adapter(gpus, vis.gpu_adapter.as_deref(), vis.selected_gpu_index)),
+            };
+            let selected_text = current.map_or(auto_label.clone(), |i| gpus[i].name.clone());
+            let mut choice = current;
             egui::ComboBox::from_id_salt("gpu_select")
-                .selected_text(mono(selected_name, t.text_primary, 11.0))
+                .selected_text(mono(selected_text, t.text_primary, 11.0))
                 .width(ui.available_width())
                 .show_ui(ui, |ui| {
-                    for (i, name) in gpu_names.iter().enumerate() {
-                        ui.selectable_value(
-                            &mut vis.selected_gpu_index,
-                            i,
-                            RichText::new(name).monospace().size(11.0),
-                        );
+                    ui.selectable_value(&mut choice, None, RichText::new(&auto_label).monospace().size(11.0));
+                    for (i, g) in gpus.iter().enumerate() {
+                        ui.selectable_value(&mut choice, Some(i), RichText::new(&g.name).monospace().size(11.0));
                     }
                 });
-            if vis.selected_gpu_index != prev {
+            if choice != current {
+                vis.gpu_adapter = choice.map(|i| gpus[i].key.clone());
+                vis.selected_gpu_index = 0;
                 vis.save();
             }
+            ui.label(mono("Auto follows the GPU with the most video memory", look.hint, 10.5));
         }
     }
 }

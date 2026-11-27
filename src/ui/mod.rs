@@ -53,7 +53,7 @@ pub fn draw(
         });
 
     // Settings window — separate opaque OS window to the left
-    let gpu_names = snap.gpu.available_names.clone();
+    let gpu_names = snap.gpu.adapters.clone();
     about::show(ctx, &app.theme, &mut app.show_about, Arc::clone(&app.card_vis), initial_pos, app.is_elevated, gpu_names);
 
     // Resize handles — invisible edge/corner hit-zones around the window.

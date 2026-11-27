@@ -25,12 +25,12 @@ Only run it if you trust this source. You can also read the code and build it yo
 
 | Card | Metrics |
 |------|---------|
-| CPU | Usage %, frequency (GHz), core count, sparkline, session peak |
+| CPU | Usage %, live clock speed (GHz, as Task Manager shows it), core count, sparkline, session peak |
 | Memory | Usage %, used / total, sparkline, session peak |
 | FPS | Foreground game/app frame rate, window title (toggleable) |
 | GPU | Utilization %, VRAM used / total, sparkline, session peak (toggleable) |
 | Network | RX / TX speeds, bandwidth fill bar vs configurable cap, sparkline (toggleable) |
-| Disk | First-volume usage %, free space, sparkline, session peak (toggleable) |
+| Disk | Windows drive (C:) usage %, free space, every drive on hover, sparkline, session peak (toggleable) |
 | Temp | CPU & GPU °C, sparkline, session peak (toggleable) |
 | Ping | Latency to a configurable target (toggleable) |
 | Top CPU / Top Mem | Heaviest processes by CPU and memory (toggleable, off by default) |

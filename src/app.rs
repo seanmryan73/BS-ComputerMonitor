@@ -112,8 +112,14 @@ pub struct CardVisibility {
     pub always_on_top: bool,
     #[serde(skip)]
     pub passthrough_mode: bool,
-    /// Index into the DXGI hardware adapter list for the GPU card. Persisted.
+    /// Legacy (before 2026.1126.1): index into the DXGI adapter list. A non-zero value is honoured
+    /// until the user picks again; 0 was the default, which on an Optimus laptop meant the
+    /// integrated GPU, so it now means auto. See [`crate::models::resolve_adapter`].
     pub selected_gpu_index: usize,
+    /// The GPU card's adapter by stable key (`vendor:device:subsys`); `None` = auto, the adapter
+    /// with the most dedicated VRAM. Missing from old files = auto: the old default showed the
+    /// wrong GPU, so the corrected behaviour wins (Rust-Persistence-Patterns § An added field's default).
+    pub gpu_adapter: Option<String>,
     /// Bandwidth cap in Megabits/sec — sets 100% on the NET fill bar and health colours.
     pub net_cap_mbps: f32,
     pub theme_id: ThemeId,
@@ -201,6 +207,7 @@ impl Default for CardVisibility {
             always_on_top: false,
             passthrough_mode: false,
             selected_gpu_index: 0,
+            gpu_adapter: None,
             net_cap_mbps: 1000.0,
             theme_id: ThemeId::ColdSteel,
             ping_target: "1.1.1.1".into(),
@@ -475,7 +482,7 @@ impl MonitorApp {
             self.hist_gpu.push(snap.gpu.utilization_percent.unwrap_or(0.0));
             self.hist_fps.push(if fps_snap.active { fps_snap.fps } else { 0.0 });
             self.hist_temp_cpu.push(snap.temps.cpu_celsius.unwrap_or(0.0));
-            self.hist_disk.push(snap.disks.first().map(|d| d.usage_percent()).unwrap_or(0.0));
+            self.hist_disk.push(snap.system_disk().map(|d| d.usage_percent()).unwrap_or(0.0));
             // Ping timeouts peg the 0–200 ms gauge ceiling so they read as spikes,
             // not as excellent latency.
             let ping_val = if ping_snap.sample_count == 0 {
@@ -491,7 +498,7 @@ impl MonitorApp {
         self.peak_mem    = self.peak_mem.max(snap.memory.usage_percent());
         self.peak_net_rx = self.peak_net_rx.max(snap.network.total_rx_bps as f32);
         if let Some(u) = snap.gpu.utilization_percent { self.peak_gpu  = self.peak_gpu.max(u); }
-        if let Some(d) = snap.disks.first()           { self.peak_disk = self.peak_disk.max(d.usage_percent()); }
+        if let Some(d) = snap.system_disk()           { self.peak_disk = self.peak_disk.max(d.usage_percent()); }
         if let Some(t) = snap.temps.cpu_celsius       { self.peak_temp = self.peak_temp.max(t); }
     }
 

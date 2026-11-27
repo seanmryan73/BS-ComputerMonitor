@@ -23,6 +23,14 @@ use std::sync::Mutex;
 
 pub const INTERVAL: Duration = Duration::from_secs(2);
 
+/// Ticks between full re-enumerations of drives and network adapters (15 × 2 s = 30 s).
+const LIST_REFRESH_TICKS: u64 = 15;
+
+/// Current clock from the base clock and `% Processor Performance` (100 = base).
+fn live_mhz(base_mhz: u64, perf_pct: f32) -> u64 {
+    (base_mhz as f64 * f64::from(perf_pct) / 100.0).round() as u64
+}
+
 pub fn start(snapshot: Arc<RwLock<SystemSnapshot>>, card_vis: Arc<Mutex<CardVisibility>>) {
     thread::Builder::new()
         .name("collector".into())
@@ -49,8 +57,12 @@ fn run(snapshot: Arc<RwLock<SystemSnapshot>>, card_vis: Arc<Mutex<CardVisibility
 
     let mut prev_tick = Instant::now();
     let mut last_heartbeat = Instant::now();
+    let mut ticks: u64 = 0;
+    // refresh_all above sampled processes, so the first tick's CPU figures are good.
+    let mut procs_were_on = true;
 
     loop {
+        ticks += 1;
         if last_heartbeat.elapsed() >= crate::logging::HEARTBEAT {
             crate::logging::touch_session_marker();
             last_heartbeat = Instant::now();
@@ -67,17 +79,27 @@ fn run(snapshot: Arc<RwLock<SystemSnapshot>>, card_vis: Arc<Mutex<CardVisibility
 
         sys.refresh_cpu_all();
         sys.refresh_memory();
-        disks.refresh();
-        networks.refresh();
+        // refresh() only updates drives and adapters it already knows; a USB drive or a VPN
+        // adapter added later needs refresh_list, which re-enumerates (a few ms, so every 30 s).
+        if ticks.is_multiple_of(LIST_REFRESH_TICKS) {
+            disks.refresh_list();
+            networks.refresh_list();
+        } else {
+            disks.refresh();
+            networks.refresh();
+        }
         components.refresh();
         let t_sys = tick.elapsed();
 
         #[cfg(windows)]
-        let selected_gpu = card_vis.lock().map(|g| g.selected_gpu_index).unwrap_or(0);
+        let (gpu_key, gpu_index) = card_vis
+            .lock()
+            .map(|g| (g.gpu_adapter.clone(), g.selected_gpu_index))
+            .unwrap_or((None, 0));
         #[cfg(windows)]
-        let (gpu, acpi_cpu_temp) = gpu_win::collect(&mut gpu_col, selected_gpu);
+        let (gpu, acpi_cpu_temp, cpu_perf) = gpu_win::collect(&mut gpu_col, gpu_key.as_deref(), gpu_index);
         #[cfg(not(windows))]
-        let (gpu, acpi_cpu_temp) = (GpuSnapshot::default(), None::<f32>);
+        let (gpu, acpi_cpu_temp, cpu_perf) = (GpuSnapshot::default(), None::<f32>, None::<f32>);
         let t_gpu = tick.elapsed();
 
         // Enumerating every process costs a few ms, so only do it while a TOP card is on.
@@ -91,11 +113,17 @@ fn run(snapshot: Arc<RwLock<SystemSnapshot>>, card_vis: Arc<Mutex<CardVisibility
         }
 
         let mut new_snap = build(&sys, &disks, &networks, &components, gpu, acpi_cpu_temp, actual_secs, discard_rates);
+        new_snap.cpu.live_mhz = cpu_perf.map(|p| live_mhz(new_snap.cpu.frequency_mhz, p));
         if want_procs {
             let (top_cpu, top_mem) = top_processes(&sys, new_snap.cpu.logical_cores, TOP_N);
-            new_snap.top_cpu = top_cpu;
+            // Just switched on: each process's CPU figure averages the whole time the cards
+            // were off, so leave TOP CPU empty ("waiting…") for this one tick. Memory is current.
+            if procs_were_on {
+                new_snap.top_cpu = top_cpu;
+            }
             new_snap.top_mem = top_mem;
         }
+        procs_were_on = want_procs;
 
         if let Ok(mut guard) = snapshot.write() {
             *guard = new_snap;
@@ -132,6 +160,7 @@ fn build(
         total_usage: sys.global_cpu_usage(),
         per_core: cpus.iter().map(|c| c.cpu_usage()).collect(),
         frequency_mhz: cpus.first().map(|c| c.frequency()).unwrap_or(0),
+        live_mhz: None, // filled from PDH by the caller
         logical_cores: cpus.len(),
         brand: cpus
             .first()
@@ -300,6 +329,13 @@ mod tests {
     }
 
     #[test]
+    fn live_clock_scales_the_base_clock_by_processor_performance() {
+        assert_eq!(live_mhz(2500, 100.0), 2500);
+        assert_eq!(live_mhz(2500, 184.0), 4600, "boost");
+        assert_eq!(live_mhz(2500, 40.0), 1000, "power saving");
+    }
+
+    #[test]
     fn zero_cores_does_not_divide_by_zero() {
         let g = group_processes(vec![row(5, "a", 50.0, 1)].into_iter(), 0);
         assert_eq!(g[0].cpu_pct, 50.0);
@@ -318,12 +354,12 @@ mod gpu_win {
     use std::collections::HashMap;
     use wmi::{COMLibrary, Variant, WMIConnection};
     use windows::Win32::System::Performance::{
-        PdhAddCounterW, PdhCloseQuery, PdhCollectQueryData,
+        PdhAddCounterW, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
         PdhGetFormattedCounterArrayW, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE,
     };
     use windows::core::PCWSTR;
 
-    use crate::models::GpuSnapshot;
+    use crate::models::{resolve_adapter, GpuAdapter, GpuSnapshot};
 
     // PDH handles are plain isize in windows-rs 0.57.
     // GpuCollector lives entirely on the collector thread so Send is safe.
@@ -332,6 +368,9 @@ mod gpu_win {
         util_counter: isize,
         vram_counter: isize,
         temp_counter: isize,  // \Thermal Zone Information(*)\Temperature; 0 = unavailable
+        /// \Processor Information(_Total)\% Processor Performance (100 = base clock, above = boost);
+        /// 0 = unavailable. Added by its English name so it works on any display language.
+        cpu_perf_counter: isize,
     }
     unsafe impl Send for PdhGpuState {}
 
@@ -348,18 +387,19 @@ mod gpu_win {
         lhm_conn:      Option<WMIConnection>,  // LibreHardwareMonitor WMI bridge (optional)
         cached_name:   String,
         pdh:           Option<PdhGpuState>,
-        /// Hardware GPU adapters enumerated at startup:
-        /// (name, dedicated_vram_bytes, pdh_luid_key).
-        /// `pdh_luid_key` is the lowercase "luid_0x…_0x…" fragment that PDH GPU
-        /// counter instance names embed for this adapter.
-        adapter_descs: Vec<(String, u64, String)>,
+        /// Hardware GPU adapters enumerated at startup, each with its `pdh_luid_key`:
+        /// the lowercase "luid_0x…_0x…" fragment that PDH GPU counter instance names
+        /// embed for this adapter.
+        adapter_descs: Vec<(GpuAdapter, String)>,
+        /// The adapter index last logged, so the choice is logged once rather than per tick.
+        logged_adapter: Option<usize>,
     }
 
     impl GpuCollector {
         pub fn new() -> Self {
             let mut col = Self {
                 com: None, conn: None, thermal_conn: None, lhm_conn: None,
-                cached_name: String::new(), pdh: None,
+                cached_name: String::new(), pdh: None, logged_adapter: None,
                 adapter_descs: enumerate_dxgi_adapters(),
             };
             if let Ok(com) = COMLibrary::new() {
@@ -442,7 +482,14 @@ mod gpu_win {
             let mut temp_counter: isize = 0;
             PdhAddCounterW(query, PCWSTR(temp_path.as_ptr()), 0, &mut temp_counter);
 
-            if !util_ok && !vram_ok && temp_counter == 0 {
+            let perf_path: Vec<u16> =
+                "\\Processor Information(_Total)\\% Processor Performance\0".encode_utf16().collect();
+            let mut cpu_perf_counter: isize = 0;
+            if PdhAddEnglishCounterW(query, PCWSTR(perf_path.as_ptr()), 0, &mut cpu_perf_counter) != 0 {
+                cpu_perf_counter = 0;
+            }
+
+            if !util_ok && !vram_ok && temp_counter == 0 && cpu_perf_counter == 0 {
                 PdhCloseQuery(query);
                 return None;
             }
@@ -450,20 +497,25 @@ mod gpu_win {
             // Seed sample — rate counters return 0 until they have two samples.
             PdhCollectQueryData(query);
 
-            Some(PdhGpuState { query, util_counter, vram_counter, temp_counter })
+            Some(PdhGpuState { query, util_counter, vram_counter, temp_counter, cpu_perf_counter })
         }
     }
 
-    pub fn collect(col: &mut GpuCollector, selected_index: usize) -> (GpuSnapshot, Option<f32>) {
+    /// Returns the GPU snapshot, the CPU temperature and the CPU's `% Processor Performance`.
+    pub fn collect(
+        col: &mut GpuCollector,
+        adapter_key: Option<&str>,
+        legacy_index: usize,
+    ) -> (GpuSnapshot, Option<f32>, Option<f32>) {
         // Advance PDH — computes delta from the previous seed/collect call.
         if let Some(pdh) = &col.pdh {
             unsafe { PdhCollectQueryData(pdh.query); }
         }
 
-        // Clamp selected index to valid range in case saved config has stale value.
-        let clamped = selected_index.min(col.adapter_descs.len().saturating_sub(1));
-        let (name, vram_total, luid) = col.adapter_descs.get(clamped)
-            .map(|(n, v, l)| (n.clone(), *v, Some(l.as_str())))
+        let adapters: Vec<GpuAdapter> = col.adapter_descs.iter().map(|(a, _)| a.clone()).collect();
+        let chosen = resolve_adapter(&adapters, adapter_key, legacy_index);
+        let (name, vram_total, luid) = col.adapter_descs.get(chosen)
+            .map(|(a, l)| (a.name.clone(), a.dedicated_vram, Some(l.as_str())))
             .unwrap_or((col.cached_name.clone(), 0, None));
 
         // Filter utilization/VRAM to the selected adapter so multi-GPU numbers
@@ -474,7 +526,11 @@ mod gpu_win {
         let vram_used   = col.pdh.as_ref().map_or(0, |p| pdh_read_vram_used(p, luid));
         let t_pdh = t0.elapsed();
 
-        let available_names: Vec<String> = col.adapter_descs.iter().map(|(n, _, _)| n.clone()).collect();
+        // Logged once per change, so the log shows which adapter auto mode settled on.
+        if col.logged_adapter != Some(chosen) {
+            log::info!("gpu card follows adapter {chosen} ({name}); {} adapters", adapters.len());
+            col.logged_adapter = Some(chosen);
+        }
 
         let gpu = GpuSnapshot {
             name:                if !name.is_empty() { name } else { col.cached_name.clone() },
@@ -483,7 +539,7 @@ mod gpu_win {
             vram_total_bytes:    vram_total,
             temperature_celsius: query_lhm_gpu_temp(col),
             available:           !col.adapter_descs.is_empty() || !col.cached_name.is_empty(),
-            available_names,
+            adapters,
         };
         let t_lhm = t0.elapsed();
         let cpu_temp = col.pdh.as_ref()
@@ -501,7 +557,15 @@ mod gpu_win {
             col.pdh.as_ref().and_then(|p| pdh_counter_doubles(p.util_counter)).map_or(0, |v| v.len()),
             t0.elapsed() - t_lhm
         );
-        (gpu, cpu_temp)
+        let cpu_perf = col.pdh.as_ref().and_then(pdh_read_cpu_perf);
+        (gpu, cpu_temp, cpu_perf)
+    }
+
+    /// `% Processor Performance` for `_Total`: 100 at base clock, above it while boosting.
+    fn pdh_read_cpu_perf(pdh: &PdhGpuState) -> Option<f32> {
+        if pdh.cpu_perf_counter == 0 { return None; }
+        let values = pdh_counter_doubles(pdh.cpu_perf_counter)?;
+        values.first().map(|(_, v)| *v as f32).filter(|v| *v > 0.0)
     }
 
     fn pdh_read_util(pdh: &PdhGpuState, luid: Option<&str>) -> Option<f32> {
@@ -633,9 +697,8 @@ mod gpu_win {
         String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len))
     }
 
-    /// Enumerate all hardware GPU adapters via DXGI, returning
-    /// (name, dedicated_vram_bytes, pdh_luid_key).
-    fn enumerate_dxgi_adapters() -> Vec<(String, u64, String)> {
+    /// Enumerate all hardware GPU adapters via DXGI, each with its pdh_luid_key.
+    fn enumerate_dxgi_adapters() -> Vec<(GpuAdapter, String)> {
         use windows::Win32::Graphics::Dxgi::{
             CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_DESC1,
         };
@@ -661,7 +724,11 @@ mod gpu_win {
                     "luid_0x{:08x}_0x{:08x}",
                     desc.AdapterLuid.HighPart as u32, desc.AdapterLuid.LowPart,
                 );
-                adapters.push((name, desc.DedicatedVideoMemory as u64, luid_key));
+                let key = format!("{:04x}:{:04x}:{:08x}", desc.VendorId, desc.DeviceId, desc.SubSysId);
+                adapters.push((
+                    GpuAdapter { name, key, dedicated_vram: desc.DedicatedVideoMemory as u64 },
+                    luid_key,
+                ));
             }
             adapters
         }

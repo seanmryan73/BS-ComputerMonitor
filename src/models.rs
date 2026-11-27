@@ -24,6 +24,23 @@ pub struct SystemSnapshot {
     pub top_mem: Vec<ProcEntry>,
 }
 
+impl SystemSnapshot {
+    /// The Windows drive (`%SystemDrive%`, normally C:), which is what the DISK card means; sysinfo's
+    /// order puts whichever volume it found first. Falls back to the first disk.
+    pub fn system_disk(&self) -> Option<&DiskSnapshot> {
+        let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        pick_system_disk(&self.disks, &drive)
+    }
+}
+
+fn pick_system_disk<'a>(disks: &'a [DiskSnapshot], drive: &str) -> Option<&'a DiskSnapshot> {
+    let drive = drive.trim_end_matches('\\');
+    disks
+        .iter()
+        .find(|d| d.mount.trim_end_matches('\\').eq_ignore_ascii_case(drive))
+        .or_else(|| disks.first())
+}
+
 // ── Processes ─────────────────────────────────────────────────────────────────
 
 /// All running processes that share one executable name, summed.
@@ -43,7 +60,11 @@ pub struct ProcEntry {
 pub struct CpuSnapshot {
     pub total_usage: f32,
     pub per_core: Vec<f32>,
+    /// Base clock from sysinfo (on Windows it never changes with load).
     pub frequency_mhz: u64,
+    /// Current clock, as Task Manager's "Speed": base × `% Processor Performance`. `None` when
+    /// the PDH counter is missing; the card then labels the base clock as such.
+    pub live_mhz: Option<u64>,
     pub logical_cores: usize,
     pub brand: String,
 }
@@ -78,8 +99,40 @@ pub struct GpuSnapshot {
     pub vram_total_bytes: u64,
     pub temperature_celsius: Option<f32>,
     pub available: bool,
-    /// All hardware GPU adapter names enumerated at startup (DXGI order).
-    pub available_names: Vec<String>,
+    /// All hardware GPU adapters enumerated at startup (DXGI order).
+    pub adapters: Vec<GpuAdapter>,
+}
+
+/// One hardware adapter as the settings picker sees it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GpuAdapter {
+    pub name: String,
+    /// `vendor:device:subsys` from `DXGI_ADAPTER_DESC1`: stable across boots and driver
+    /// updates, unlike the LUID or the DXGI index (vault Windows-Capture-and-Audio § Display enumeration).
+    pub key: String,
+    pub dedicated_vram: u64,
+}
+
+/// The adapter auto mode shows: the one with the most dedicated VRAM, i.e. the discrete GPU on an
+/// Optimus laptop, where DXGI index 0 is usually the integrated one. Ties keep the earlier index.
+pub fn auto_adapter(adapters: &[GpuAdapter]) -> usize {
+    adapters
+        .iter()
+        .enumerate()
+        .fold((0, 0u64), |best, (i, a)| if a.dedicated_vram > best.1 { (i, a.dedicated_vram) } else { best })
+        .0
+}
+
+/// Which adapter the GPU card follows: the saved key when that adapter is present, else a
+/// non-zero legacy index (an explicit pick from before keys existed), else auto.
+pub fn resolve_adapter(adapters: &[GpuAdapter], key: Option<&str>, legacy_index: usize) -> usize {
+    if let Some(i) = key.and_then(|k| adapters.iter().position(|a| a.key == k)) {
+        return i;
+    }
+    if key.is_none() && legacy_index > 0 && legacy_index < adapters.len() {
+        return legacy_index;
+    }
+    auto_adapter(adapters)
 }
 
 impl GpuSnapshot {
@@ -235,5 +288,42 @@ pub fn fmt_bps_parts(bps: u64) -> (String, &'static str) {
         (format!("{:.0}", bps as f64 / KBPS as f64), "KB/s")
     } else {
         (format!("{bps}"), "B/s")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gpu(name: &str, key: &str, vram_gb: u64) -> GpuAdapter {
+        GpuAdapter { name: name.into(), key: key.into(), dedicated_vram: vram_gb << 30 }
+    }
+
+    #[test]
+    fn auto_picks_the_discrete_gpu_even_when_it_is_not_first() {
+        // Optimus order: the integrated GPU drives the display, so DXGI lists it first.
+        let list = [gpu("Intel UHD", "8086:a788:0", 0), gpu("RTX 4050", "10de:28a1:0", 6)];
+        assert_eq!(auto_adapter(&list), 1);
+        assert_eq!(resolve_adapter(&list, None, 0), 1, "a never-chosen index 0 means auto");
+    }
+
+    #[test]
+    fn a_saved_key_wins_and_a_missing_one_falls_back_to_auto() {
+        let list = [gpu("Intel UHD", "8086:a788:0", 0), gpu("RTX 4050", "10de:28a1:0", 6)];
+        assert_eq!(resolve_adapter(&list, Some("8086:a788:0"), 0), 0);
+        assert_eq!(resolve_adapter(&list, Some("gone:0000:0"), 0), 1);
+        assert_eq!(resolve_adapter(&list, None, 1), 1, "legacy explicit pick is honoured");
+        assert_eq!(resolve_adapter(&list, None, 7), 1, "stale legacy index falls back to auto");
+        assert_eq!(resolve_adapter(&[], None, 0), 0);
+    }
+
+    #[test]
+    fn the_system_drive_is_found_wherever_sysinfo_lists_it() {
+        let disk = |m: &str| DiskSnapshot { mount: m.into(), ..Default::default() };
+        let disks = [disk("D:\\"), disk("C:\\"), disk("E:\\")];
+        assert_eq!(pick_system_disk(&disks, "C:").unwrap().mount, "C:\\");
+        assert_eq!(pick_system_disk(&disks, "c:\\").unwrap().mount, "C:\\");
+        assert_eq!(pick_system_disk(&disks, "Z:").unwrap().mount, "D:\\", "falls back to the first");
+        assert!(pick_system_disk(&[], "C:").is_none());
     }
 }
