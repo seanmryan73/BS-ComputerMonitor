@@ -41,6 +41,7 @@ Warn/crit thresholds trigger animated pulsing glow rings.
 ### Window & UI
 
 - Frameless custom-chrome window — drag, minimise, resize handles, close
+- Screen readers: Narrator reads each card as text ("CPU 17.8 percent, 2.1 GHz, 16c") and names every title-bar button.
 - HUD modes (the bars button in the title bar, or Settings › APPEARANCE): **Full** shows everything, **Compact** keeps values and bars, **Minimal** shows values only in short rows. The window resizes to fit.
 - Eight themes, switchable live: Coral Storm, Shibui, Kasane, Cold Steel (default), Jizo, Hot Steel, Terminal, Washi. Jizo and Washi are light.
 - Colour-coded health indicators: emerald → amber gold → ruby

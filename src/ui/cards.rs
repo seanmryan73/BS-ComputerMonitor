@@ -326,6 +326,19 @@ fn compact_row(ui: &mut Ui, theme: &crate::theme::Theme, st: Style, row: Row) {
         }
     });
 
+    // The card is painted text, so a screen reader sees nothing unless it gets a label node
+    // (vault Egui-UI-Standards § Accessibility). Costs nothing until a reader connects.
+    {
+        let bot_y = (ui.cursor().top() - ui.spacing().item_spacing.y).max(top_y + 1.0);
+        let card_rect = egui::Rect::from_min_max(
+            egui::pos2(ui.max_rect().left(), top_y),
+            egui::pos2(ui.max_rect().right(), bot_y),
+        );
+        let spoken = spoken_label(label, val, sub_label);
+        ui.interact(card_rect, ui.id().with(("card_a11y", label)), Sense::hover())
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &spoken));
+    }
+
     // Threshold pulse — animated glow rings in warn/crit state
     let is_warn = val_color == theme.warn;
     let is_crit = val_color == theme.crit;
@@ -357,6 +370,27 @@ fn compact_row(ui: &mut Ui, theme: &crate::theme::Theme, st: Style, row: Row) {
         // ~10 fps is plenty for a 1 Hz pulse; see AMBIENT_REPAINT for why it isn't shorter.
         ui.ctx().request_repaint_after(crate::app::AMBIENT_REPAINT);
     }
+}
+
+/// What a screen reader says for a card: "CPU 17.8 percent, 2.1 GHz, 16c". Symbols a reader
+/// skips or misreads are spelled out; the sub-line is included even in modes that hide it.
+fn spoken_label(label: &str, val: &str, sub: &str) -> String {
+    let speak = |s: &str| {
+        s.replace("°C", " degrees Celsius")
+            .replace('%', " percent")
+            .replace('↓', "down ")
+            .replace('↑', "up ")
+            .replace('×', "times ")
+            .replace('—', "no reading")
+            .replace(" · ", ", ")
+            .replace('…', "")
+    };
+    let mut out = format!("{label} {}", speak(val));
+    if !sub.is_empty() {
+        out.push_str(", ");
+        out.push_str(&speak(sub));
+    }
+    out
 }
 
 // ── Value formatters ──────────────────────────────────────────────────────────
@@ -668,6 +702,14 @@ mod tests {
     fn fps_detail_shows_frame_time_and_the_low_only_when_measured() {
         assert_eq!(fps_detail(60.0, Some(48.4)), "16.7 ms · 1% 48");
         assert_eq!(fps_detail(144.0, None), "6.9 ms");
+    }
+
+    #[test]
+    fn spoken_labels_spell_out_what_a_reader_would_skip() {
+        assert_eq!(spoken_label("CPU", "17.8%", "2.1 GHz · 16c"), "CPU 17.8 percent, 2.1 GHz, 16c");
+        assert_eq!(spoken_label("TEMP", "61°C", ""), "TEMP 61 degrees Celsius");
+        assert_eq!(spoken_label("NET", "↓691 B/s", "↑695 B/s"), "NET down 691 B/s, up 695 B/s");
+        assert_eq!(spoken_label("FPS", "— fps", "no game"), "FPS no reading fps, no game");
     }
 
     #[test]

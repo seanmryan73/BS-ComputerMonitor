@@ -28,7 +28,9 @@ pub fn show(
         } else {
             "Game overlay / passthrough mode\nClicks pass through to app behind"
         };
-        if passthrough_btn(ui, theme, passthrough_on).on_hover_text(pt_tip).clicked() {
+        let pt = passthrough_btn(ui, theme, passthrough_on);
+        named(&pt, if passthrough_on { "Passthrough mode, on" } else { "Passthrough mode, off" });
+        if pt.on_hover_text(pt_tip).clicked() {
             if let Ok(mut vis) = card_vis.lock() {
                 vis.passthrough_mode = !vis.passthrough_mode;
             }
@@ -61,18 +63,26 @@ pub fn show(
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(8.0);
-            if close_btn(ui, theme).clicked() {
+            let close = close_btn(ui, theme);
+            named(&close, "Close");
+            if close.clicked() {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
-            if min_btn(ui, theme).clicked() {
+            let min = min_btn(ui, theme);
+            named(&min, "Minimize");
+            if min.clicked() {
                 ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
             }
-            if about_btn(ui, theme).on_hover_text("Help / About / Config").clicked() {
+            let about = about_btn(ui, theme);
+            named(&about, "Settings, help and about");
+            if about.on_hover_text("Help / About / Config").clicked() {
                 *show_about = !*show_about;
             }
             let mode = card_vis.lock().map(|v| v.hud_mode).unwrap_or_default();
             let tip = format!("HUD mode: {} - click for {}", mode.label(), mode.next().label());
-            if mode_btn(ui, theme, mode).on_hover_text(tip).clicked() {
+            let mode_resp = mode_btn(ui, theme, mode);
+            named(&mode_resp, &format!("HUD mode, {}", mode.label()));
+            if mode_resp.on_hover_text(tip).clicked() {
                 if let Ok(mut vis) = card_vis.lock() {
                     vis.hud_mode = vis.hud_mode.next();
                     vis.save();
@@ -80,6 +90,12 @@ pub fn show(
             }
         });
     });
+}
+
+/// Icon-only buttons are painted, so a screen reader needs their name given
+/// (vault Egui-UI-Standards § Accessibility).
+fn named(resp: &Response, name: &str) {
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
 }
 
 /// Three, two or one bars: how much each card draws in the current mode.
