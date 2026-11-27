@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 use egui::{Align, Context, Layout, Response, RichText, Sense, Ui, Vec2, ViewportCommand};
 
-use crate::{app::CardVisibility, theme::Theme};
+use crate::{app::CardVisibility, models::HudMode, theme::Theme};
 
 pub fn show(
     ui: &mut Ui,
@@ -36,9 +36,9 @@ pub fn show(
         ui.add_space(8.0);
 
         // Title — shrinks at narrow widths so the drag zone stays usable.
-        // Budget = panel - (left: 8 + 28 + 8) - (right: 3 btns ≈ 108) - min_drag 30
-        //        = panel - 174
-        let title_budget = panel_w - 174.0;
+        // Budget = panel - (left: 8 + 28 + 8) - (right: 4 btns ≈ 136) - min_drag 30
+        //        = panel - 202
+        let title_budget = panel_w - 202.0;
         let title = if title_budget >= 148.0 {
             "BS Computer Monitor"
         } else if title_budget >= 72.0 {
@@ -51,7 +51,7 @@ pub fn show(
         }
 
         // Invisible drag region — guaranteed ≥ 30 px wide regardless of window size
-        let avail_w = ui.available_size_before_wrap().x - 108.0;
+        let avail_w = ui.available_size_before_wrap().x - 136.0;
         let (_rect, drag_resp) =
             ui.allocate_exact_size(Vec2::new(avail_w.max(30.0), 36.0), Sense::click_and_drag());
 
@@ -70,8 +70,34 @@ pub fn show(
             if about_btn(ui, theme).on_hover_text("Help / About / Config").clicked() {
                 *show_about = !*show_about;
             }
+            let mode = card_vis.lock().map(|v| v.hud_mode).unwrap_or_default();
+            let tip = format!("HUD mode: {} - click for {}", mode.label(), mode.next().label());
+            if mode_btn(ui, theme, mode).on_hover_text(tip).clicked() {
+                if let Ok(mut vis) = card_vis.lock() {
+                    vis.hud_mode = vis.hud_mode.next();
+                    vis.save();
+                }
+            }
         });
     });
+}
+
+/// Three, two or one bars: how much each card draws in the current mode.
+fn mode_btn(ui: &mut Ui, theme: &Theme, mode: HudMode) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+    let color = if resp.hovered() { theme.text_primary } else { theme.text_subtle };
+    let bars = match mode {
+        HudMode::Full => 3,
+        HudMode::Compact => 2,
+        HudMode::Minimal => 1,
+    };
+    let c = rect.center();
+    let p = ui.painter();
+    for i in 0..bars {
+        let y = c.y - 4.0 + i as f32 * 4.0;
+        p.line_segment([egui::pos2(c.x - 6.0, y), egui::pos2(c.x + 6.0, y)], egui::Stroke::new(1.5, color));
+    }
+    resp
 }
 
 fn close_btn(ui: &mut Ui, theme: &Theme) -> Response {

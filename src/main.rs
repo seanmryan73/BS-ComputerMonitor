@@ -76,7 +76,7 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title(app_display_name())
             .with_inner_size([350.0, 400.0])
-            .with_min_inner_size([110.0, 200.0])
+            .with_min_inner_size([110.0, 100.0])
             .with_decorations(false)
             .with_transparent(false)
             .with_icon(std::sync::Arc::new(build_icon())),

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     collector, fps_collector, ping_collector,
-    models::{FpsSnapshot, MetricHistory, PingSnapshot, SystemSnapshot, HISTORY_LEN},
+    models::{FpsSnapshot, HudMode, MetricHistory, PingSnapshot, SystemSnapshot, HISTORY_LEN},
     theme::{Theme, ThemeId},
     ui,
 };
@@ -124,6 +124,10 @@ pub struct CardVisibility {
     pub net_cap_mbps: f32,
     pub theme_id: ThemeId,
     pub ping_target: String,
+    /// How much each card draws. Missing = `Full`, the layout before modes existed. Lenient: an
+    /// unknown value (a mode a newer build added) falls back to `Full` and keeps the rest of the file.
+    #[serde(deserialize_with = "lenient")]
+    pub hud_mode: HudMode,
     /// Off when missing from an existing config.json, so an upgrade doesn't grow the window;
     /// a first run and a reset get them on through `Default`. The field-level `serde(default)`
     /// overrides the struct-level one on purpose: a recorded outlier from the vault's
@@ -211,11 +215,27 @@ impl Default for CardVisibility {
             net_cap_mbps: 1000.0,
             theme_id: ThemeId::ColdSteel,
             ping_target: "1.1.1.1".into(),
+            hud_mode: HudMode::Full,
             show_top_cpu: true,
             show_top_mem: true,
             read_only: false,
         }
     }
+}
+
+/// For an enum field: a value this build doesn't know becomes the default, logged, instead of
+/// failing the whole file (vault Rust-Persistence-Patterns § `#[serde(default)]` does not protect
+/// against an unknown enum value).
+fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
+{
+    let raw = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(raw.clone()).unwrap_or_else(|e| {
+        log::warn!("unrecognised setting value {raw} replaced by its default: {e}");
+        T::default()
+    }))
 }
 
 /// Renames a config that failed to parse to `<name>.corrupt-<stamp>[-n]`, never over an
@@ -362,6 +382,7 @@ pub struct MonitorApp {
     prev_shown_cards: [bool; N_OPTIONAL],
     /// Tracks the compact font size so a window resize fires when the slider moves.
     prev_compact_font_size: f32,
+    prev_hud_mode: HudMode,
     /// True on the very first frame — fires the initial window size snap.
     startup_resize_pending: bool,
     prev_theme_id: ThemeId,
@@ -413,6 +434,7 @@ impl MonitorApp {
             prev_shown_init.iter().filter(|&&s| s).count()
         );
         let prev_font_size_init = vis_init.compact_font_size;
+        let vis_init_mode = vis_init.hud_mode;
 
         // Create card_vis Arc before starting the collector so it can read the selected GPU.
         let card_vis_arc = Arc::new(Mutex::new(vis_init));
@@ -450,6 +472,7 @@ impl MonitorApp {
             card_anim: card_anim_init,
             prev_shown_cards: prev_shown_init,
             prev_compact_font_size: prev_font_size_init,
+            prev_hud_mode: vis_init_mode,
             startup_resize_pending: true,
             prev_theme_id: initial_theme_id,
             frames_since_tick: 0,
@@ -521,15 +544,15 @@ fn move_toward(val: &mut f32, target: f32, step: f32) {
 /// Compute the window height that exactly fits the compact layout for the given config.
 ///
 /// Formula: titlebar(36) + panel_margins(24) + n_cards × row_height + (n_cards−1) × item_spacing
-/// where row_height = card_content(font_size+12, min 24) + frame_overhead(14).
+/// where row_height = [`HudMode::row_height`] + frame_overhead(14).
 fn compact_window_height(vis: &CardVisibility) -> f32 {
     let n_optional = vis.shown()
         .iter()
         .filter(|&&x| x)
         .count();
     let n = 2 + n_optional;  // CPU + MEM always shown
-    // content height: (font_size + padding[8] + bar_reserve[7]).max(min_h[38]); frame overhead: inner_margin(10)+outer(4)=14
-    let row_h = (vis.compact_font_size + 15.0).max(38.0) + 14.0;
+    // frame overhead: inner_margin(10) + outer(4) = 14. Every Full card has a sub-line.
+    let row_h = vis.hud_mode.row_height(vis.compact_font_size, true) + 14.0;
     let content_h = n as f32 * row_h + (n.saturating_sub(1)) as f32 * 2.0;
     36.0 + 24.0 + content_h  // titlebar + panel inner_margins + content
 }
@@ -690,7 +713,8 @@ impl eframe::App for MonitorApp {
         // First frame: set min size and snap window to compact height.
         if self.startup_resize_pending {
             self.startup_resize_pending = false;
-            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(110.0, 200.0)));
+            // 100, not 200: Minimal with two cards, or Full with only CPU + MEM, is shorter than 200.
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(110.0, 100.0)));
             let cur_w = ctx.input(|i| i.viewport().inner_rect)
                 .map(|r| r.width()).unwrap_or(350.0);
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
@@ -709,9 +733,12 @@ impl eframe::App for MonitorApp {
             ));
         }
 
-        // Snap height when the font-size slider moves.
-        if (vis_snap.compact_font_size - self.prev_compact_font_size).abs() > 0.1 {
+        // Snap height when the font-size slider moves or the HUD mode changes.
+        if (vis_snap.compact_font_size - self.prev_compact_font_size).abs() > 0.1
+            || vis_snap.hud_mode != self.prev_hud_mode
+        {
             self.prev_compact_font_size = vis_snap.compact_font_size;
+            self.prev_hud_mode = vis_snap.hud_mode;
             let cur_w = ctx.input(|i| i.viewport().inner_rect)
                 .map(|r| r.width()).unwrap_or(350.0);
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
@@ -940,6 +967,29 @@ mod tests {
         CardVisibility::default().save_to(&path);
         assert!(path.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unknown_hud_mode_keeps_the_rest_of_the_file() {
+        let vis: CardVisibility =
+            serde_json::from_str(r#"{"hud_mode":"Holographic","theme_id":"Washi"}"#).unwrap();
+        assert_eq!(vis.hud_mode, HudMode::Full);
+        assert!(vis.theme_id == ThemeId::Washi);
+        let vis: CardVisibility = serde_json::from_str(r#"{"hud_mode":"Minimal"}"#).unwrap();
+        assert_eq!(vis.hud_mode, HudMode::Minimal);
+    }
+
+    #[test]
+    fn the_window_fits_every_mode_and_full_is_unchanged() {
+        let mut vis = CardVisibility { compact_font_size: 22.0, ..CardVisibility::default() };
+        // 10 cards at 22 pt, the formula from before modes existed: (22+15).max(38)+14 = 52.
+        assert_eq!(compact_window_height(&vis), 36.0 + 24.0 + 10.0 * 52.0 + 9.0 * 2.0);
+        vis.hud_mode = HudMode::Compact;
+        let compact = compact_window_height(&vis);
+        vis.hud_mode = HudMode::Minimal;
+        let minimal = compact_window_height(&vis);
+        assert!(minimal < compact && compact <= 36.0 + 24.0 + 10.0 * 52.0 + 9.0 * 2.0);
+        assert_eq!(minimal, 36.0 + 24.0 + 10.0 * (28.0 + 14.0) + 9.0 * 2.0);
     }
 
     #[cfg(windows)]

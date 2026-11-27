@@ -17,7 +17,7 @@ use egui::{
 
 use crate::{
     app::CardVisibility,
-    models::{auto_adapter, resolve_adapter, GpuAdapter},
+    models::{auto_adapter, resolve_adapter, GpuAdapter, HudMode},
     theme::{contrast, Theme, ThemeId},
 };
 
@@ -478,9 +478,59 @@ fn appearance(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>) {
     );
     save |= resp.drag_stopped() || resp.lost_focus();
 
+    ui.add_space(8.0);
+    ui.label(mono("HUD MODE", look.body, 11.0));
+    ui.add_space(2.0);
+    if let Some(mode) = hud_mode_picker(ui, look, vis.hud_mode) {
+        vis.hud_mode = mode;
+        save = true;
+    }
+    let hint = match vis.hud_mode {
+        HudMode::Full => "Values, details, bars and history",
+        HudMode::Compact => "Values and bars",
+        HudMode::Minimal => "Values only, in short rows",
+    };
+    ui.label(mono(hint, look.hint, 10.5));
+
     if save {
         vis.save();
     }
+}
+
+/// Full | Compact | Minimal, styled like the theme swatches: idle border, accent hover and
+/// selection (vault Egui-UI-Standards § Buttons, tabs, and any selectable list). Returns a new pick.
+fn hud_mode_picker(ui: &mut Ui, look: &Look, current: HudMode) -> Option<HudMode> {
+    let t = look.t;
+    let gap = 6.0;
+    let n = HudMode::ALL.len() as f32;
+    let w = (ui.available_width() - gap * (n - 1.0)) / n;
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for mode in HudMode::ALL {
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
+            let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, mode == current, mode.label())
+            });
+            let selected = mode == current;
+            let (fill, outline, text) = if selected {
+                (tint(t.accent_cpu, 28), t.accent_cpu, t.accent_cpu)
+            } else if resp.hovered() {
+                (tint(t.accent_cpu, 14), tint(t.accent_cpu, 160), t.text_primary)
+            } else {
+                (Color32::TRANSPARENT, tint(t.card_border, 80), look.body)
+            };
+            let p = ui.painter();
+            p.rect(rect, Rounding::same(3.0), fill, Stroke::new(1.0, outline));
+            p.text(rect.center(), Align2::CENTER_CENTER, mode.label().to_uppercase(),
+                FontId::new(11.0, FontFamily::Monospace), text);
+            if resp.clicked() && !selected {
+                picked = Some(mode);
+            }
+        }
+    });
+    picked
 }
 
 fn gpu_adapter(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>, gpus: &[GpuAdapter]) {

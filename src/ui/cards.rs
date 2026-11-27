@@ -7,7 +7,7 @@ use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Rect, Rounding, S
 
 use crate::{
     app::{CardVisibility, MonitorApp},
-    models::{fmt_bytes, fmt_bps_parts, FpsSnapshot, PingSnapshot, ProcEntry, SystemSnapshot},
+    models::{fmt_bytes, fmt_bps_parts, FpsSnapshot, HudMode, PingSnapshot, ProcEntry, SystemSnapshot},
 };
 
 use super::widgets::{bar_fill_gradient, glow_card, mini_sparkline};
@@ -22,26 +22,30 @@ pub fn show_grid(
     ping: &PingSnapshot,
     vis: &CardVisibility,
 ) {
-    let fs = vis.compact_font_size;
+    let st = Style { font_size: vis.compact_font_size, mode: vis.hud_mode };
     ui.spacing_mut().item_spacing.y = 2.0;
 
     {
         let hist = app.hist_cpu.as_vec();
-        compact_row(ui, &app.theme, "CPU", app.theme.accent_cpu,
-            &compact_cpu_val(snap), compact_cpu_color(app, snap), fs,
-            Some(snap.cpu.total_usage), &compact_cpu_sub(snap),
-            &hist, 100.0, Some(app.peak_cpu));
+        compact_row(ui, &app.theme, st, Row {
+            label: "CPU", accent: app.theme.accent_cpu,
+            val: &compact_cpu_val(snap), val_color: compact_cpu_color(app, snap),
+            fill_pct: Some(snap.cpu.total_usage), sub: &compact_cpu_sub(snap),
+            spark: &hist, spark_max: 100.0, peak_pct: Some(app.peak_cpu),
+        });
     }
     {
         let hist = app.hist_mem.as_vec();
-        compact_row(ui, &app.theme, "MEM", app.theme.accent_mem,
-            &compact_mem_val(snap), compact_mem_color(app, snap), fs,
-            Some(snap.memory.usage_percent()), &compact_mem_sub(snap),
-            &hist, 100.0, Some(app.peak_mem));
+        compact_row(ui, &app.theme, st, Row {
+            label: "MEM", accent: app.theme.accent_mem,
+            val: &compact_mem_val(snap), val_color: compact_mem_color(app, snap),
+            fill_pct: Some(snap.memory.usage_percent()), sub: &compact_mem_sub(snap),
+            spark: &hist, spark_max: 100.0, peak_pct: Some(app.peak_mem),
+        });
     }
     // The TOP rows sit next to the totals they break down.
-    draw_card_anim(ui, app, 6, |ui, app| top_row(ui, app, snap, TopKind::Cpu, fs));
-    draw_card_anim(ui, app, 7, |ui, app| top_row(ui, app, snap, TopKind::Mem, fs));
+    draw_card_anim(ui, app, 6, |ui, app| top_row(ui, app, snap, TopKind::Cpu, st));
+    draw_card_anim(ui, app, 7, |ui, app| top_row(ui, app, snap, TopKind::Mem, st));
     draw_card_anim(ui, app, 0, |ui, app| {
         let val  = compact_fps_val(fps);
         let col  = compact_fps_color(app, fps);
@@ -52,8 +56,10 @@ pub fn show_grid(
         let bar  = Some(if fps_gaming(fps) { (fps.fps / 120.0 * 100.0).clamp(0.0, 100.0) } else { 0.0 });
         let hist = app.hist_fps.as_vec();
         let top  = ui.cursor().top();
-        compact_row(ui, &app.theme, "FPS", app.theme.accent_net, &val, col, fs,
-            bar, &sub, &hist, 120.0, None);
+        compact_row(ui, &app.theme, st, Row {
+            label: "FPS", accent: app.theme.accent_net, val: &val, val_color: col,
+            fill_pct: bar, sub: &sub, spark: &hist, spark_max: 120.0, peak_pct: None,
+        });
         if fps_gaming(fps) && !fps.window_title.is_empty() {
             let rect = Rect::from_min_max(
                 egui::pos2(ui.max_rect().left(), top),
@@ -74,8 +80,10 @@ pub fn show_grid(
         let bar  = snap.gpu.utilization_percent.filter(|_| snap.gpu.available);
         let hist = app.hist_gpu.as_vec();
         let peak = if snap.gpu.available { Some(app.peak_gpu) } else { None };
-        compact_row(ui, &app.theme, "GPU", app.theme.accent_gpu, &val, col, fs,
-            bar, &sub, &hist, 100.0, peak);
+        compact_row(ui, &app.theme, st, Row {
+            label: "GPU", accent: app.theme.accent_gpu, val: &val, val_color: col,
+            fill_pct: bar, sub: &sub, spark: &hist, spark_max: 100.0, peak_pct: peak,
+        });
     });
     draw_card_anim(ui, app, 2, |ui, app| {
         let val     = compact_net_val(snap);
@@ -88,8 +96,11 @@ pub fn show_grid(
         let hist     = app.hist_rx.as_vec();
         let hist_max = hist.iter().cloned().fold(cap_bps as f64, f64::max);
         let peak_pct = (app.peak_net_rx / cap_bps * 100.0).clamp(0.0, 100.0);
-        compact_row(ui, &app.theme, "NET", app.theme.accent_net, &val, col, fs,
-            Some(rx_pct), &sub, &hist, hist_max as f32, Some(peak_pct));
+        compact_row(ui, &app.theme, st, Row {
+            label: "NET", accent: app.theme.accent_net, val: &val, val_color: col,
+            fill_pct: Some(rx_pct), sub: &sub, spark: &hist, spark_max: hist_max as f32,
+            peak_pct: Some(peak_pct),
+        });
     });
     draw_card_anim(ui, app, 3, |ui, app| {
         let val  = compact_disk_val(snap);
@@ -98,8 +109,10 @@ pub fn show_grid(
         let bar  = snap.system_disk().map(|d| d.usage_percent());
         let hist = app.hist_disk.as_vec();
         let top  = ui.cursor().top();
-        compact_row(ui, &app.theme, "DISK", app.theme.accent_disk, &val, col, fs,
-            bar, &sub, &hist, 100.0, Some(app.peak_disk));
+        compact_row(ui, &app.theme, st, Row {
+            label: "DISK", accent: app.theme.accent_disk, val: &val, val_color: col,
+            fill_pct: bar, sub: &sub, spark: &hist, spark_max: 100.0, peak_pct: Some(app.peak_disk),
+        });
         // Every drive on hover; the card itself shows the Windows drive.
         if snap.disks.len() > 1 {
             let rect = Rect::from_min_max(
@@ -122,8 +135,10 @@ pub fn show_grid(
         let bar  = snap.temps.cpu_celsius.map(|t| t.clamp(0.0, 100.0));
         let hist = app.hist_temp_cpu.as_vec();
         let peak = snap.temps.cpu_celsius.map(|_| app.peak_temp);
-        compact_row(ui, &app.theme, "TEMP", app.theme.accent_temp, &val, col, fs,
-            bar, &sub, &hist, 100.0, peak);
+        compact_row(ui, &app.theme, st, Row {
+            label: "TEMP", accent: app.theme.accent_temp, val: &val, val_color: col,
+            fill_pct: bar, sub: &sub, spark: &hist, spark_max: 100.0, peak_pct: peak,
+        });
     });
     draw_card_anim(ui, app, 5, |ui, app| {
         let val  = compact_ping_val(ping);
@@ -132,8 +147,10 @@ pub fn show_grid(
         // Scale gauge 0–200 ms; clamp so > 200 ms just pegs the bar.
         let bar  = ping.latency_ms.map(|ms| (ms as f32 / 200.0 * 100.0).clamp(0.0, 100.0));
         let hist = app.hist_ping.as_vec();
-        compact_row(ui, &app.theme, "PING", app.theme.accent_net, &val, col, fs,
-            bar, &sub, &hist, 200.0, None);
+        compact_row(ui, &app.theme, st, Row {
+            label: "PING", accent: app.theme.accent_net, val: &val, val_color: col,
+            fill_pct: bar, sub: &sub, spark: &hist, spark_max: 200.0, peak_pct: None,
+        });
     });
 }
 
@@ -174,35 +191,48 @@ where
 
 // ── Compact row ───────────────────────────────────────────────────────────────
 
-#[allow(clippy::too_many_arguments)]
-fn compact_row(
-    ui: &mut Ui,
-    theme: &crate::theme::Theme,
-    label: &str,
+/// How every card is drawn this frame.
+#[derive(Clone, Copy)]
+pub(super) struct Style {
+    pub font_size: f32,
+    pub mode: HudMode,
+}
+
+/// One card's content.
+struct Row<'a> {
+    label: &'a str,
     accent: Color32,
-    val: &str,
+    val: &'a str,
     val_color: Color32,
-    font_size: f32,
-    fill_pct: Option<f32>,   // 0–100 fill bar; None = no bar
-    sub_label: &str,         // secondary info; "" = none
-    spark_data: &[f64],      // history for mini sparkline; &[] = skip
-    spark_max: f32,          // normalization ceiling for sparkline
-    peak_pct: Option<f32>,   // session peak 0-100; tick on fill bar
-) {
+    /// 0–100 fill bar; None = no bar.
+    fill_pct: Option<f32>,
+    /// Secondary info; "" = none.
+    sub: &'a str,
+    /// History for the mini sparkline; &[] = none.
+    spark: &'a [f64],
+    /// Normalisation ceiling for the sparkline.
+    spark_max: f32,
+    /// Session peak 0–100, a tick on the fill bar.
+    peak_pct: Option<f32>,
+}
+
+fn compact_row(ui: &mut Ui, theme: &crate::theme::Theme, st: Style, row: Row) {
     const BAR_H:  f32 = 3.0;
     const BAR_GAP: f32 = 4.0;
 
+    let Row { label, accent, val, val_color, fill_pct, sub: sub_label, spark: spark_data, spark_max, peak_pct } = row;
+    let font_size = st.font_size;
+    let show_bar = st.mode.shows_bar();
     let top_y = ui.cursor().top();
 
     glow_card(ui, theme, accent, |ui| {
-        let has_sub = !sub_label.is_empty();
+        let has_sub = st.mode.shows_detail() && !sub_label.is_empty();
 
         // Bar space is always reserved (even with no bar) so every row has the
         // same height — keeps compact_window_height exact and stops rows
-        // bouncing when a sensor appears/disappears.
-        let bar_reserve = BAR_H + BAR_GAP;
-        let min_h = if has_sub { 38.0 } else { 28.0 };
-        let row_h = (font_size + 8.0 + bar_reserve).max(min_h);
+        // bouncing when a sensor appears/disappears. Minimal draws no bar.
+        let bar_reserve = if show_bar { BAR_H + BAR_GAP } else { 0.0 };
+        let row_h = st.mode.row_height(font_size, has_sub);
 
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::hover());
         let p = ui.painter();
@@ -219,7 +249,7 @@ fn compact_row(
         );
 
         // Mini sparkline — trend ghost in the right zone, drawn before text so it sits behind
-        if spark_data.len() >= 2 && spark_max > 0.0 {
+        if st.mode.shows_detail() && spark_data.len() >= 2 && spark_max > 0.0 {
             let spark_x0 = rect.min.x + rect.width() * 0.25;
             let spark_rect = egui::Rect::from_min_max(
                 egui::pos2(spark_x0, rect.min.y + 2.0),
@@ -253,7 +283,7 @@ fn compact_row(
         p.text(vp, Align2::RIGHT_CENTER, val, fid, val_color);
 
         // Fill bar
-        if let Some(pct) = fill_pct {
+        if let Some(pct) = fill_pct.filter(|_| show_bar) {
             let bar_top = rect.max.y - BAR_H;
             let bar_bot = rect.max.y;
             let full = egui::Rect::from_min_max(
@@ -408,7 +438,8 @@ fn compact_top_sub(ui: &Ui, list: &[ProcEntry], max_w: f32, color: Color32) -> S
 
 /// One TOP row: #1's figure as the value, the leading names underneath, a top-5 table on hover.
 /// The value is a number only: at the larger value sizes a name beside it left no room.
-fn top_row(ui: &mut Ui, app: &MonitorApp, snap: &SystemSnapshot, kind: TopKind, fs: f32) {
+fn top_row(ui: &mut Ui, app: &MonitorApp, snap: &SystemSnapshot, kind: TopKind, st: Style) {
+    let fs = st.font_size;
     let theme = &app.theme;
     let (label, accent, list) = match kind {
         TopKind::Cpu => ("TOP CPU", theme.accent_cpu, &snap.top_cpu),
@@ -438,7 +469,10 @@ fn top_row(ui: &mut Ui, app: &MonitorApp, snap: &SystemSnapshot, kind: TopKind, 
     };
 
     let top = ui.cursor().top();
-    compact_row(ui, theme, label, accent, &val, col, fs, bar, &sub, &[], 100.0, None);
+    compact_row(ui, theme, st, Row {
+        label, accent, val: &val, val_color: col, fill_pct: bar, sub: &sub,
+        spark: &[], spark_max: 100.0, peak_pct: None,
+    });
     let rect = Rect::from_min_max(
         egui::pos2(ui.max_rect().left(), top),
         egui::pos2(ui.max_rect().right(), ui.cursor().top()),

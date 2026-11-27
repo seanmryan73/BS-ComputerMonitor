@@ -41,6 +41,54 @@ fn pick_system_disk<'a>(disks: &'a [DiskSnapshot], drive: &str) -> Option<&'a Di
         .or_else(|| disks.first())
 }
 
+// ── HUD mode ──────────────────────────────────────────────────────────────────
+
+/// How much each card draws. Persisted as `hud_mode`; `Full` is the layout before modes existed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum HudMode {
+    /// Value, sub-line, fill bar and sparkline.
+    #[default]
+    Full,
+    /// Value and fill bar.
+    Compact,
+    /// Value only, in short rows: the least screen over a game.
+    Minimal,
+}
+
+impl HudMode {
+    pub const ALL: [HudMode; 3] = [HudMode::Full, HudMode::Compact, HudMode::Minimal];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            HudMode::Full => "Full",
+            HudMode::Compact => "Compact",
+            HudMode::Minimal => "Minimal",
+        }
+    }
+
+    pub fn next(self) -> HudMode {
+        match self {
+            HudMode::Full => HudMode::Compact,
+            HudMode::Compact => HudMode::Minimal,
+            HudMode::Minimal => HudMode::Full,
+        }
+    }
+
+    pub fn shows_detail(self) -> bool { self == HudMode::Full }
+    pub fn shows_bar(self) -> bool { self != HudMode::Minimal }
+
+    /// Height of a card's content (inside its frame). The one formula both the card and the
+    /// window snap use, so the window always fits the cards exactly.
+    pub fn row_height(self, font_size: f32, has_sub: bool) -> f32 {
+        const BAR_RESERVE: f32 = 7.0; // bar 3 + gap 4, reserved even without a bar
+        match self {
+            HudMode::Full => (font_size + 8.0 + BAR_RESERVE).max(if has_sub { 38.0 } else { 28.0 }),
+            HudMode::Compact => (font_size + 8.0 + BAR_RESERVE).max(28.0),
+            HudMode::Minimal => (font_size + 6.0).max(20.0),
+        }
+    }
+}
+
 // ── Processes ─────────────────────────────────────────────────────────────────
 
 /// All running processes that share one executable name, summed.
