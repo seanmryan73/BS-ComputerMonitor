@@ -3,7 +3,7 @@
 
 //! Compact metric cards — fill bar, mini sparkline, peak tick, pulse animation.
 
-use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Rect, Rounding, Sense, Ui, Vec2};
+use egui::{Align, Align2, Color32, CornerRadius, FontFamily, FontId, Layout, Rect, Sense, Ui, Vec2};
 
 use crate::{
     app::{CardVisibility, MonitorApp},
@@ -244,7 +244,7 @@ fn compact_row(ui: &mut Ui, theme: &crate::theme::Theme, st: Style, row: Row) {
         let spine_h = (font_size * 0.65).clamp(12.0, 28.0);
         p.rect_filled(
             egui::Rect::from_center_size(egui::pos2(rect.min.x + 1.5, cy), Vec2::new(3.0, spine_h)),
-            Rounding::same(1.5),
+            CornerRadius::same(2),
             accent,
         );
 
@@ -290,7 +290,7 @@ fn compact_row(ui: &mut Ui, theme: &crate::theme::Theme, st: Style, row: Row) {
                 egui::pos2(rect.min.x, bar_top),
                 egui::pos2(rect.max.x, bar_bot),
             );
-            p.rect_filled(full, Rounding::same(1.5),
+            p.rect_filled(full, CornerRadius::same(2),
                 Color32::from_rgba_unmultiplied(r, g, b, 22));
             let fill_w = rect.width() * (pct / 100.0).clamp(0.0, 1.0);
             if fill_w > 0.5 {
@@ -316,7 +316,7 @@ fn compact_row(ui: &mut Ui, theme: &crate::theme::Theme, st: Style, row: Row) {
                             egui::pos2(peak_x - 1.0, bar_top - 1.0),
                             egui::pos2(peak_x + 1.0, bar_bot + 1.0),
                         ),
-                        Rounding::ZERO,
+                        CornerRadius::ZERO,
                         // Text colour, not white: white vanishes on the light themes.
                         Color32::from_rgba_unmultiplied(
                             theme.text_primary.r(), theme.text_primary.g(), theme.text_primary.b(), 200),
@@ -362,8 +362,9 @@ fn compact_row(ui: &mut Ui, theme: &crate::theme::Theme, st: Style, row: Row) {
                 let spread = i as f32 * 1.8;
                 painter.rect_stroke(
                     card_rect.expand(spread),
-                    Rounding::same(7.0 + spread),
+                    CornerRadius::from(7.0 + spread),
                     egui::Stroke::new(1.2, Color32::from_rgba_unmultiplied(r, g, b, a)),
+                    egui::StrokeKind::Middle,
                 );
             }
         }
@@ -453,7 +454,7 @@ fn short_name(name: &str, max: usize) -> String {
 /// elided to fit, and #2/#3 are appended only while they fit whole.
 fn compact_top_sub(ui: &Ui, list: &[ProcEntry], max_w: f32, color: Color32) -> String {
     let font = FontId::new(9.5, FontFamily::Proportional);
-    let width = |s: &str| ui.fonts(|f| f.layout_no_wrap(s.to_owned(), font.clone(), color).size().x);
+    let width = |s: &str| ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.to_owned(), font.clone(), color).size().x);
     let Some(first) = list.first() else { return String::new() };
     let full = if first.count > 1 { format!("{} ×{}", first.name, first.count) } else { first.name.clone() };
     let mut n = full.chars().count();
@@ -493,7 +494,7 @@ fn top_row(ui: &mut Ui, app: &MonitorApp, snap: &SystemSnapshot, kind: TopKind, 
             let col = if pct >= crit { theme.crit } else if pct >= warn { theme.warn } else { accent };
             let val = kind.fmt(e);
             // The sub-line sits left of the value: what's left after it, a gap and frame padding.
-            let val_w = ui.fonts(|f| {
+            let val_w = ui.ctx().fonts_mut(|f| {
                 f.layout_no_wrap(val.clone(), FontId::new(fs, FontFamily::Monospace), col).size().x
             });
             let max_sub_w = (ui.available_width() - val_w - 36.0).max(20.0);

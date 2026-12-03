@@ -109,7 +109,7 @@ Arc<RwLock<SystemSnapshot>>        Arc<RwLock<FpsSnapshot>>  ◄── fps_colle
       └─────────────────┬─────────────────────┘
                         ▼
 UI thread (egui, 60 fps)
-  MonitorApp::update()
+  MonitorApp::ui()
     ├─ Win32 opacity   (SetLayeredWindowAttributes)
     ├─ passthrough     (GetAsyncKeyState + ViewportCommand::MousePassthrough)
     ├─ pin-on-top      (ViewportCommand::WindowLevel, auto-coupled to passthrough)
@@ -127,7 +127,7 @@ Config
 
 | Issue | Root cause | Fix path |
 |-------|-----------|----------|
-| No disk I/O speeds | sysinfo 0.32 limitation | Windows `DeviceIoControl` + `DISK_PERFORMANCE` or `pdh` crate |
+| No disk I/O speeds | Not collected (sysinfo 0.32 had no per-disk I/O) | sysinfo 0.39's `Disk::usage()` with `DiskRefreshKind::with_io_usage`, or `pdh` |
 | GPU util may show N/A | Needs WDDM 2.7+ and admin | DXGI / nvml-wrapper fallback |
 | Temps may be empty | Needs admin or compatible sensors | LHM/OHM WMI provider fallback |
 | RTX 50-series (Blackwell) GPU util | PDH engine name may differ from `"3d"` | Diagnostic needed |

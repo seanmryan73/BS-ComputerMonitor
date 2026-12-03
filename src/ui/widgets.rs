@@ -4,7 +4,7 @@
 //! Reusable low-level widgets: sparkline, card frame, glow card.
 
 use egui::{
-    Color32, Frame, Margin, Mesh, Rounding, Shape, Stroke, Ui,
+    Color32, CornerRadius, Frame, Margin, Mesh, Shape, Stroke, Ui,
 };
 
 use crate::theme::Theme;
@@ -52,7 +52,7 @@ pub fn bar_fill_gradient(
     mesh.colored_vertex(rect.right_bottom(), right_col);
     mesh.colored_vertex(rect.left_bottom(),  left_col);
     mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
-    painter.add(Shape::Mesh(mesh));
+    painter.add(Shape::mesh(mesh));
 }
 
 /// Fills the area between `curve` and `floor_y` with a top→transparent gradient mesh.
@@ -74,7 +74,7 @@ fn fill_gradient(painter: &egui::Painter, curve: &[egui::Pos2], floor_y: f32, r:
         }
         mesh.indices.extend_from_slice(&[base, base+1, base+2, base, base+2, base+3]);
     }
-    painter.add(Shape::Mesh(mesh));
+    painter.add(Shape::mesh(mesh));
 }
 
 // ── Mini sparkline ────────────────────────────────────────────────────────────
@@ -113,12 +113,12 @@ pub fn mini_sparkline(
 // ── Compact card frame ────────────────────────────────────────────────────────
 
 pub fn compact_card_frame(theme: &Theme) -> Frame {
-    Frame::none()
+    Frame::new()
         .fill(theme.card_bg)
         .stroke(Stroke::new(1.0, theme.card_border))
-        .rounding(Rounding::same(7.0))
-        .inner_margin(Margin { left: 10.0, right: 10.0, top: 5.0, bottom: 5.0 })
-        .outer_margin(Margin { left: 0.0, right: 0.0, top: 2.0, bottom: 2.0 })
+        .corner_radius(CornerRadius::same(7))
+        .inner_margin(Margin { left: 10, right: 10, top: 5, bottom: 5 })
+        .outer_margin(Margin { left: 0, right: 0, top: 2, bottom: 2 })
 }
 
 /// Card wrapper that adds a per-accent glow border + hover highlight.
@@ -145,7 +145,7 @@ pub fn glow_card<R>(
             egui::pos2(rect.min.x + 7.0, top_y),
             egui::pos2(rect.max.x - 7.0, top_y + 2.5),
         ),
-        Rounding::ZERO,
+        CornerRadius::ZERO,
         Color32::from_rgba_unmultiplied(r, g, b, 140),
     );
 
@@ -156,7 +156,7 @@ pub fn glow_card<R>(
             egui::pos2(rect.min.x + 1.5, top_y),
             egui::pos2(rect.min.x + 3.5, rect.max.y - 9.0),
         ),
-        Rounding::ZERO,
+        CornerRadius::ZERO,
         Color32::from_rgba_unmultiplied(r, g, b, spine_alpha),
     );
 
@@ -167,16 +167,18 @@ pub fn glow_card<R>(
         let alpha = base_alpha / i;
         painter.rect_stroke(
             rect.expand(spread),
-            Rounding::same(7.0 + spread),
+            CornerRadius::from(7.0 + spread),
             Stroke::new(1.0, Color32::from_rgba_unmultiplied(r, g, b, alpha)),
+            egui::StrokeKind::Middle,
         );
     }
 
     if hovered {
         painter.rect_stroke(
             rect,
-            Rounding::same(7.0),
+            CornerRadius::same(7),
             Stroke::new(1.0, Color32::from_rgba_unmultiplied(r, g, b, 95)),
+            egui::StrokeKind::Middle,
         );
     }
 
