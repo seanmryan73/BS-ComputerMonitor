@@ -11,8 +11,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use egui::{
-    collapsing_header::CollapsingState, emath::Rot2, Align, Align2, Color32, CursorIcon, FontFamily, FontId, Frame, Id,
-    Layout, Margin, Rect, Response, RichText, Rounding, Sense, Shape, Stroke, Ui, Vec2, ViewportBuilder, ViewportId,
+    collapsing_header::CollapsingState, emath::Rot2, Align, Align2, Color32, CornerRadius, CursorIcon, FontFamily,
+    FontId, Frame, Id, Layout, Margin, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
+    ViewportBuilder, ViewportId,
 };
 
 use crate::{
@@ -130,7 +131,8 @@ pub fn show(
     ctx.show_viewport_deferred(
         ViewportId::from_hash_of("about_viewport"),
         builder,
-        move |ctx, _class| {
+        move |ui, _class| {
+            let ctx = &ui.ctx().clone();
             if ctx.input(|i| i.viewport().close_requested()) {
                 ctx.data_mut(|d| d.insert_temp(Id::new(CLOSE_ID), true));
             }
@@ -139,29 +141,29 @@ pub fn show(
             let tab_id = Id::new(TAB_ID);
             let mut tab = ctx.data(|d| d.get_temp::<Tab>(tab_id)).unwrap_or(Tab::Settings);
 
-            egui::TopBottomPanel::top("about_header")
+            egui::Panel::top("about_header")
                 .show_separator_line(false)
-                .frame(Frame::none().fill(t.bg).inner_margin(Margin {
-                    left: 18.0,
-                    right: 18.0,
-                    top: 16.0,
-                    bottom: 0.0,
+                .frame(Frame::NONE.fill(t.bg).inner_margin(Margin {
+                    left: 18,
+                    right: 18,
+                    top: 16,
+                    bottom: 0,
                 }))
-                .show(ctx, |ui| {
+                .show_inside(ui, |ui| {
                     header(ui, &look, is_elevated);
                     ui.add_space(12.0);
                     tab_strip(ui, &look, &mut tab);
                 });
             ctx.data_mut(|d| d.insert_temp(tab_id, tab));
 
-            egui::TopBottomPanel::bottom("about_buttons")
+            egui::Panel::bottom("about_buttons")
                 .show_separator_line(false)
-                .frame(Frame::none().fill(t.bg).inner_margin(Margin::symmetric(18.0, 12.0)))
-                .show(ctx, |ui| button_row(ui, &look, &card_vis));
+                .frame(Frame::NONE.fill(t.bg).inner_margin(Margin::symmetric(18, 12)))
+                .show_inside(ui, |ui| button_row(ui, &look, &card_vis));
 
             egui::CentralPanel::default()
-                .frame(Frame::none().fill(t.bg).inner_margin(Margin::symmetric(18.0, 0.0)))
-                .show(ctx, |ui| {
+                .frame(Frame::NONE.fill(t.bg).inner_margin(Margin::symmetric(18, 0)))
+                .show_inside(ui, |ui| {
                     // Scoped to this panel — ctx.set_visuals would leak into the
                     // main window's shared Context and linger after close.
                     ui.style_mut().visuals.selection.bg_fill = t.accent_cpu;
@@ -229,11 +231,11 @@ fn tab_strip(ui: &mut Ui, look: &Look, tab: &mut Tab) {
         }
 
         let selected = *tab == this;
-        let top_only = Rounding {
-            nw: 3.0,
-            ne: 3.0,
-            sw: 0.0,
-            se: 0.0,
+        let top_only = CornerRadius {
+            nw: 3,
+            ne: 3,
+            sw: 0,
+            se: 0,
         };
         if selected {
             ui.painter().rect_filled(rect, top_only, tint(t.accent_cpu, 26));
@@ -265,7 +267,7 @@ fn tab_strip(ui: &mut Ui, look: &Look, tab: &mut Tab) {
     if let Some(r) = selected_rect {
         ui.painter().rect_filled(
             Rect::from_min_max(r.left_bottom() - Vec2::new(0.0, 2.0), r.right_bottom()),
-            Rounding::ZERO,
+            CornerRadius::ZERO,
             t.accent_cpu,
         );
     }
@@ -395,22 +397,33 @@ fn swatch(ui: &mut Ui, look: &Look, id: ThemeId, selected: bool, width: f32) -> 
         (Color32::TRANSPARENT, tint(t.card_border, 80))
     };
     let p = ui.painter();
-    p.rect(rect, Rounding::same(3.0), fill, Stroke::new(1.0, outline));
+    p.rect(
+        rect,
+        CornerRadius::same(3),
+        fill,
+        Stroke::new(1.0, outline),
+        StrokeKind::Middle,
+    );
 
     let preview = Theme::from_id(id);
     let chip = Rect::from_min_size(rect.left_center() + Vec2::new(7.0, -8.0), Vec2::splat(16.0));
-    p.rect_filled(chip, Rounding::same(2.0), preview.hover_bg);
+    p.rect_filled(chip, CornerRadius::same(2), preview.hover_bg);
     p.rect_filled(
         Rect::from_min_max(chip.min, chip.center_bottom()),
-        Rounding {
-            nw: 2.0,
-            sw: 2.0,
-            ne: 0.0,
-            se: 0.0,
+        CornerRadius {
+            nw: 2,
+            sw: 2,
+            ne: 0,
+            se: 0,
         },
         preview.bg,
     );
-    p.rect_stroke(chip, Rounding::same(2.0), Stroke::new(1.0, preview.card_border));
+    p.rect_stroke(
+        chip,
+        CornerRadius::same(2),
+        Stroke::new(1.0, preview.card_border),
+        StrokeKind::Middle,
+    );
 
     let color = if selected || hovered { t.text_primary } else { look.body };
     p.text(
@@ -522,7 +535,13 @@ fn hud_mode_picker(ui: &mut Ui, look: &Look, current: HudMode) -> Option<HudMode
                 (Color32::TRANSPARENT, tint(t.card_border, 80), look.body)
             };
             let p = ui.painter();
-            p.rect(rect, Rounding::same(3.0), fill, Stroke::new(1.0, outline));
+            p.rect(
+                rect,
+                CornerRadius::same(3),
+                fill,
+                Stroke::new(1.0, outline),
+                StrokeKind::Middle,
+            );
             p.text(rect.center(), Align2::CENTER_CENTER, mode.label().to_uppercase(),
                 FontId::new(11.0, FontFamily::Monospace), text);
             if resp.clicked() && !selected {
@@ -836,12 +855,12 @@ fn fold(ui: &mut Ui, look: &Look, key: &str, title: &str, default_open: bool, ad
     let p = ui.painter();
     p.rect_filled(
         rect,
-        Rounding::same(3.0),
+        CornerRadius::same(3),
         tint(t.accent_cpu, if resp.hovered() { 38 } else { 22 }),
     );
     p.rect_filled(
         Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())),
-        Rounding::same(2.0),
+        CornerRadius::same(2),
         t.accent_cpu,
     );
     // Chevron: points right when closed and turns to point down as the section opens.
@@ -861,11 +880,11 @@ fn fold(ui: &mut Ui, look: &Look, key: &str, title: &str, default_open: bool, ad
 
     state.show_body_unindented(ui, |ui| {
         ui.add_space(6.0);
-        Frame::none()
+        Frame::new()
             .fill(t.card_bg)
             .stroke(Stroke::new(1.0, tint(t.card_border, 110)))
-            .rounding(Rounding::same(4.0))
-            .inner_margin(Margin::same(10.0))
+            .corner_radius(CornerRadius::same(4))
+            .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 add_body(ui);

@@ -109,7 +109,7 @@ Arc<RwLock<SystemSnapshot>>        Arc<RwLock<FpsSnapshot>>  ◄── fps_colle
       └─────────────────┬─────────────────────┘
                         ▼
 UI thread (egui, 60 fps)
-  MonitorApp::update()
+  MonitorApp::ui()
     ├─ Win32 opacity   (SetLayeredWindowAttributes)
     ├─ passthrough     (GetAsyncKeyState + ViewportCommand::MousePassthrough)
     ├─ pin-on-top      (ViewportCommand::WindowLevel, auto-coupled to passthrough)

@@ -629,7 +629,8 @@ fn check_elevated() -> bool {
 fn check_elevated() -> bool { true }
 
 impl eframe::App for MonitorApp {
-    fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         pace_frame(ctx);
         // Clone card_vis once; use vis_snap for all read-only accesses this frame.
         let vis_snap = self.card_vis.lock().map(|v| v.clone()).unwrap_or_default();
@@ -809,7 +810,7 @@ impl eframe::App for MonitorApp {
         let dt = ctx.input(|i| i.unstable_dt).min(0.05);
         self.advance_card_anims(dt, &vis_snap);
 
-        ui::draw(self, ctx, frame, &snap, &fps_snap, &ping_snap);
+        ui::draw(self, ui, frame, &snap, &fps_snap, &ping_snap);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

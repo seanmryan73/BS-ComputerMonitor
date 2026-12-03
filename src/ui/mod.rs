@@ -1,7 +1,7 @@
 // Author  : Sean Ryan <seanmryan@gmail.com>
 // Company : BagPipes
 
-//! UI rendering — called once per frame from [`crate::app::MonitorApp::update`].
+//! UI rendering — called once per frame from `MonitorApp`'s [`eframe::App::ui`].
 
 mod about;
 mod cards;
@@ -9,8 +9,8 @@ mod titlebar;
 mod widgets;
 
 use egui::{
-    Area, CentralPanel, Color32, Context, Frame, Id, Order, ResizeDirection, Sense, Stroke,
-    TopBottomPanel, ViewportCommand,
+    Area, CentralPanel, Color32, Context, Frame, Id, Order, Panel, ResizeDirection, Sense, Stroke,
+    ViewportCommand,
 };
 
 use std::sync::Arc;
@@ -18,20 +18,21 @@ use crate::{app::MonitorApp, models::{FpsSnapshot, PingSnapshot, SystemSnapshot}
 
 pub fn draw(
     app: &mut MonitorApp,
-    ctx: &Context,
+    ui: &mut egui::Ui,
     _frame: &mut eframe::Frame,
     snap: &SystemSnapshot,
     fps: &FpsSnapshot,
     ping: &PingSnapshot,
 ) {
+    let ctx = &ui.ctx().clone();
     let tb_bg = app.theme.titlebar_bg;
     let bg = app.theme.bg;
 
     let show_about = &mut app.show_about;
-    TopBottomPanel::top("titlebar")
-        .exact_height(36.0)
-        .frame(Frame::none().fill(tb_bg))
-        .show(ctx, |ui| {
+    Panel::top("titlebar")
+        .exact_size(36.0)
+        .frame(Frame::NONE.fill(tb_bg))
+        .show_inside(ui, |ui| {
             titlebar::show(ui, ctx, &app.theme, show_about, Arc::clone(&app.card_vis));
         });
 
@@ -47,8 +48,8 @@ pub fn draw(
 
     let vis = app.card_vis.lock().map(|g| g.clone()).unwrap_or_default();
     CentralPanel::default()
-        .frame(Frame::none().fill(bg).inner_margin(egui::Margin::same(12.0)))
-        .show(ctx, |ui| {
+        .frame(Frame::NONE.fill(bg).inner_margin(egui::Margin::same(12)))
+        .show_inside(ui, |ui| {
             cards::show_grid(app, ui, snap, fps, ping, &vis);
         });
 
@@ -71,7 +72,7 @@ fn scanline_overlay(ctx: &Context) {
         .order(Order::Foreground)
         .interactable(false)
         .show(ctx, |ui| {
-            let rect = ctx.screen_rect();
+            let rect = ctx.content_rect();
             let painter = ui.painter();
             let line = Color32::from_rgba_unmultiplied(0, 0, 0, 18);
             let mut y = rect.min.y;
@@ -86,7 +87,7 @@ fn scanline_overlay(ctx: &Context) {
 }
 
 fn resize_handles(ctx: &Context, theme: &crate::theme::Theme) {
-    let sr = ctx.screen_rect();
+    let sr = ctx.content_rect();
     let edge = 5.0f32;
     let corner = 14.0f32;
 

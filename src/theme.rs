@@ -3,7 +3,7 @@
 
 //! Colour palette and egui style configuration.
 
-use egui::{Color32, Margin, Rounding, Stroke, Visuals};
+use egui::{Color32, CornerRadius, Margin, Stroke, Visuals};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
@@ -231,11 +231,15 @@ impl Theme {
         let mut fonts = egui::FontDefinitions::default();
         fonts.font_data.insert(
             "JetBrainsMono".to_owned(),
-            egui::FontData::from_static(include_bytes!("../assets/JetBrainsMono-Regular.ttf")),
+            std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+                "../assets/JetBrainsMono-Regular.ttf"
+            ))),
         );
         fonts.font_data.insert(
             "CascadiaMono".to_owned(),
-            egui::FontData::from_static(include_bytes!("../assets/CascadiaMono.ttf")),
+            std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+                "../assets/CascadiaMono.ttf"
+            ))),
         );
         // JetBrains Mono as primary monospace (numbers/values), Cascadia as fallback.
         fonts.families.entry(egui::FontFamily::Monospace).or_default().insert(0, "JetBrainsMono".to_owned());
@@ -243,7 +247,7 @@ impl Theme {
         fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "CascadiaMono".to_owned());
         ctx.set_fonts(fonts);
 
-        let mut style = (*ctx.style()).clone();
+        let mut style = (*ctx.global_style()).clone();
         let light = self.is_light();
         let mut visuals = if light { Visuals::light() } else { Visuals::dark() };
 
@@ -257,41 +261,41 @@ impl Theme {
         visuals.widgets.noninteractive.bg_fill = self.card_bg;
         visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, self.text_subtle);
         visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, self.card_border);
-        visuals.widgets.noninteractive.rounding = Rounding::same(4.0);
+        visuals.widgets.noninteractive.corner_radius = CornerRadius::same(4);
         visuals.widgets.noninteractive.expansion = 0.0;
 
         visuals.widgets.inactive.bg_fill = self.card_bg;
         visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, self.text_subtle);
         visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, self.card_border);
-        visuals.widgets.inactive.rounding = Rounding::same(4.0);
+        visuals.widgets.inactive.corner_radius = CornerRadius::same(4);
         visuals.widgets.inactive.expansion = 0.0;
 
         visuals.widgets.hovered.bg_fill = self.hover_bg;
         visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, self.accent_cpu);
         visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, self.accent_cpu);
-        visuals.widgets.hovered.rounding = Rounding::same(4.0);
+        visuals.widgets.hovered.corner_radius = CornerRadius::same(4);
         visuals.widgets.hovered.expansion = 0.0;                     // NEVER > 0 — causes layout shift/bounce
 
         visuals.widgets.active.bg_fill = self.hover_bg;
         visuals.widgets.active.fg_stroke = Stroke::new(1.0, self.accent_cpu);
         visuals.widgets.active.bg_stroke = Stroke::new(1.0, self.accent_cpu);
-        visuals.widgets.active.rounding = Rounding::same(4.0);
+        visuals.widgets.active.corner_radius = CornerRadius::same(4);
         visuals.widgets.active.expansion = 0.0;                      // NEVER > 0 — causes layout shift/bounce
 
         visuals.widgets.open.bg_fill = self.hover_bg;
         visuals.widgets.open.fg_stroke = Stroke::new(1.0, self.accent_cpu);
         visuals.widgets.open.bg_stroke = Stroke::new(1.0, self.accent_cpu); // match other states — prevents open-state bounce
-        visuals.widgets.open.rounding = Rounding::same(4.0);
+        visuals.widgets.open.corner_radius = CornerRadius::same(4);
         visuals.widgets.open.expansion = 0.0;
 
         visuals.override_text_color = Some(self.text_primary);
 
         style.visuals = visuals;
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        style.spacing.window_margin = Margin::same(0.0);
+        style.spacing.window_margin = Margin::same(0);
         style.spacing.button_padding = egui::vec2(8.0, 4.0);
 
-        ctx.set_style(style);
+        ctx.set_global_style(style);
     }
 }
 
