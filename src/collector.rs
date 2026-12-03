@@ -14,7 +14,7 @@ use std::{
 };
 
 use sysinfo::{
-    Components, CpuRefreshKind, Disks, MemoryRefreshKind, Networks, ProcessRefreshKind,
+    Components, CpuRefreshKind, DiskRefreshKind, Disks, MemoryRefreshKind, Networks, ProcessRefreshKind,
     ProcessesToUpdate, RefreshKind, System,
 };
 
@@ -39,7 +39,7 @@ pub fn start(snapshot: Arc<RwLock<SystemSnapshot>>, card_vis: Arc<Mutex<CardVisi
 }
 
 fn run(snapshot: Arc<RwLock<SystemSnapshot>>, card_vis: Arc<Mutex<CardVisibility>>) {
-    let refresh = RefreshKind::new()
+    let refresh = RefreshKind::nothing()
         .with_cpu(CpuRefreshKind::everything())
         .with_memory(MemoryRefreshKind::everything());
 
@@ -79,16 +79,19 @@ fn run(snapshot: Arc<RwLock<SystemSnapshot>>, card_vis: Arc<Mutex<CardVisibility
 
         sys.refresh_cpu_all();
         sys.refresh_memory();
-        // refresh() only updates drives and adapters it already knows; a USB drive or a VPN
-        // adapter added later needs refresh_list, which re-enumerates (a few ms, so every 30 s).
+        // Per tick, only the free space of drives already known is refreshed; a USB drive added
+        // later needs the list re-enumerated (a few ms, so every 30 s), which also drops gone
+        // drives and adapters. sysinfo's network refresh picks up a new adapter on any tick.
         if ticks.is_multiple_of(LIST_REFRESH_TICKS) {
-            disks.refresh_list();
-            networks.refresh_list();
+            disks.refresh(true);
+            networks.refresh(true);
         } else {
-            disks.refresh();
-            networks.refresh();
+            for disk in disks.list_mut() {
+                disk.refresh_specifics(DiskRefreshKind::nothing().with_storage());
+            }
+            networks.refresh(false);
         }
-        components.refresh();
+        components.refresh(false);
         let t_sys = tick.elapsed();
 
         #[cfg(windows)]
@@ -108,7 +111,7 @@ fn run(snapshot: Arc<RwLock<SystemSnapshot>>, card_vis: Arc<Mutex<CardVisibility
             sys.refresh_processes_specifics(
                 ProcessesToUpdate::All,
                 true,
-                ProcessRefreshKind::new().with_cpu().with_memory(),
+                ProcessRefreshKind::nothing().with_cpu().with_memory(),
             );
         }
 
@@ -186,7 +189,7 @@ fn build(
             mount: d.mount_point().to_string_lossy().into_owned(),
             used_bytes: d.total_space().saturating_sub(d.available_space()),
             total_bytes: d.total_space(),
-            read_bps: 0,  // sysinfo 0.32 doesn't expose per-disk I/O rates
+            read_bps: 0,  // not collected yet; sysinfo's Disk::usage() could supply it
             write_bps: 0,
         })
         .collect();
@@ -232,14 +235,14 @@ fn build(
                 let lbl = c.label().to_lowercase();
                 lbl.contains("package") || lbl.contains("cpu") || lbl.contains("core 0")
             })
-            .map(|c| c.temperature())
+            .and_then(|c| c.temperature())
     });
 
     let gpu_temp = gpu.temperature_celsius.or_else(|| {
         components
             .iter()
             .find(|c| c.label().to_lowercase().contains("gpu"))
-            .map(|c| c.temperature())
+            .and_then(|c| c.temperature())
     });
 
     let temps = TempSnapshot {

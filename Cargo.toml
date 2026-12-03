@@ -19,7 +19,7 @@ eframe = { version = "0.34", default-features = false, features = [
 ] }
 egui = "0.34"
 egui_plot = "0.35"
-sysinfo = "0.32"
+sysinfo = "0.39"
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

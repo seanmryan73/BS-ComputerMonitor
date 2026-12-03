@@ -30,7 +30,7 @@ egui/eframe Windows desktop system monitor. Displays CPU, GPU, memory, disk, and
 | Crate | Pinned version | Why |
 |-------|---------------|-----|
 | egui / eframe / egui_plot | `0.34` (egui_plot `0.35`, its egui-0.34 release) | On 0.34, matching BS-SysAudit-Rust and BS-Gmail; upgrade all egui-family crates together or not at all. eframe stays on **glow** (`default-features = false`): its wgpu default pulls a `windows` version that clashes inside wgpu-hal. Use the 0.34 API: `App::ui(&mut self, ui, frame)` (not `update`; `let ctx = ui.ctx().clone()`), `egui::Panel::top/bottom/left/right` and `CentralPanel` shown with `.show_inside(ui, ..)`, `exact_size`/`min_size`/`max_size`, `CornerRadius` (u8) and `.corner_radius()`, `Margin` in i8, `Frame::NONE`/`Frame::new()`, `ctx.set_global_style`/`global_style`, `ctx.content_rect()`, `rect`/`rect_stroke` with a `StrokeKind` (`Middle` here, 0.29's centred stroke), `Shape::mesh`, `ctx.fonts_mut`, `FontData` in an `Arc`, and the `egui::Popup` builder for popups |
-| sysinfo | `0.32` | 0.33 has breaking API changes: `RefreshKind::new()` removed, `refresh(bool)` signature change, `temperature()` returns `Option<Option<f32>>` |
+| sysinfo | `0.39` | Moved from 0.32 (2026-12): `RefreshKind::nothing()`/`ProcessRefreshKind::nothing()` (no `new()`), `Disks`/`Networks`/`Components::refresh(remove_not_listed: bool)` with no `refresh_list` (the 30 s tick passes `true`; other ticks refresh each disk's storage only and networks with `false`), `Component::temperature()` returns `Option<f32>` |
 | windows | `0.57` | Must stay aligned with `wmi = 0.13` transitive dependency |
 
 ## Key constraints
