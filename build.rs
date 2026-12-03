@@ -9,6 +9,7 @@
 
 include!("src/icon_art.rs");
 
+#[cfg(windows)]
 const ADMIN_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
@@ -41,6 +42,14 @@ fn main() {
     let icon_path = std::path::Path::new(&out_dir).join("icon.ico");
     generate_icon(&icon_path);
 
+    // winresource is a Windows-only build-dependency (Cargo.toml), so the code that uses it must
+    // not compile elsewhere: the CARGO_CFG_TARGET_OS check above only skips it at run time.
+    #[cfg(windows)]
+    embed_windows_resource(&icon_path);
+}
+
+#[cfg(windows)]
+fn embed_windows_resource(icon_path: &std::path::Path) {
     let mut res = winresource::WindowsResource::new();
     res.set_icon(icon_path.to_str().expect("icon path is valid UTF-8"));
     // Release only: winresource links this into every binary, including the `cargo test`
