@@ -166,7 +166,7 @@ pub fn show(
                 .show_inside(ui, |ui| {
                     // Scoped to this panel — ctx.set_visuals would leak into the
                     // main window's shared Context and linger after close.
-                    ui.style_mut().visuals.selection.bg_fill = t.accent_cpu;
+                    ui.style_mut().visuals.selection.bg_fill = t.accent;
                     egui::ScrollArea::vertical()
                         .id_salt(tab.label())
                         .auto_shrink([false, false])
@@ -188,7 +188,7 @@ pub fn show(
 fn header(ui: &mut Ui, look: &Look, is_elevated: bool) {
     let t = look.t;
     ui.horizontal(|ui| {
-        ui.label(mono("BS COMPUTER MONITOR", t.accent_cpu, 17.0).strong());
+        ui.label(mono("BS COMPUTER MONITOR", t.accent, 17.0).strong());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let (glyph, word, color, tip) = if is_elevated {
                 ("●", "ADMIN", t.ok, "Running as Administrator — all sensors active")
@@ -238,13 +238,13 @@ fn tab_strip(ui: &mut Ui, look: &Look, tab: &mut Tab) {
             se: 0,
         };
         if selected {
-            ui.painter().rect_filled(rect, top_only, tint(t.accent_cpu, 26));
+            ui.painter().rect_filled(rect, top_only, tint(t.accent, 26));
             selected_rect = Some(rect);
         } else if resp.hovered() {
-            ui.painter().rect_filled(rect, top_only, tint(t.accent_cpu, 12));
+            ui.painter().rect_filled(rect, top_only, tint(t.accent, 12));
         }
         let color = if selected {
-            t.accent_cpu
+            t.accent
         } else if resp.hovered() {
             t.text_primary
         } else {
@@ -268,7 +268,7 @@ fn tab_strip(ui: &mut Ui, look: &Look, tab: &mut Tab) {
         ui.painter().rect_filled(
             Rect::from_min_max(r.left_bottom() - Vec2::new(0.0, 2.0), r.right_bottom()),
             CornerRadius::ZERO,
-            t.accent_cpu,
+            t.accent,
         );
     }
 }
@@ -279,7 +279,7 @@ fn button_row(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>) {
     let confirming = ui.ctx().data(|d| d.get_temp::<bool>(confirm_id)).unwrap_or(false);
     let gap = 10.0;
 
-    divider(ui, t.accent_cpu, 0.35);
+    divider(ui, t.accent, 0.35);
     ui.add_space(12.0);
 
     if confirming {
@@ -317,7 +317,7 @@ fn button_row(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>) {
 
             let cancel = egui::Button::new(mono("CANCEL", t.text_primary, 11.0))
                 .fill(t.card_bg)
-                .stroke(Stroke::new(1.0, tint(t.accent_cpu, 200)))
+                .stroke(Stroke::new(1.0, tint(t.accent, 200)))
                 .min_size(size);
             if ui.add(cancel).clicked() {
                 ui.ctx().data_mut(|d| d.remove::<bool>(confirm_id));
@@ -337,7 +337,7 @@ fn button_row(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>) {
 
             let close = egui::Button::new(mono("CLOSE", t.text_primary, 11.0))
                 .fill(t.card_bg)
-                .stroke(Stroke::new(1.0, tint(t.accent_cpu, 200)))
+                .stroke(Stroke::new(1.0, tint(t.accent, 200)))
                 .min_size(size);
             if ui.add(close).clicked() {
                 ui.ctx().data_mut(|d| d.insert_temp(Id::new(CLOSE_ID), true));
@@ -380,9 +380,8 @@ fn theme_grid(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>) {
     }
 }
 
-/// One theme-picker cell. The chip shows that theme's own surfaces (`bg` | `hover_bg`, framed in
-/// `card_border`): the dark themes share the same metric accents, so an accent chip would look the
-/// same for most of them.
+/// One theme-picker cell. The chip shows that theme's background beside its own accent (framed in
+/// `card_border`), not a metric accent: the dark themes share those.
 fn swatch(ui: &mut Ui, look: &Look, id: ThemeId, selected: bool, width: f32) -> Response {
     let t = look.t;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::click());
@@ -390,9 +389,9 @@ fn swatch(ui: &mut Ui, look: &Look, id: ThemeId, selected: bool, width: f32) -> 
     let hovered = resp.hovered();
 
     let (fill, outline) = if selected {
-        (tint(t.accent_cpu, 28), t.accent_cpu)
+        (tint(t.accent, 28), t.accent)
     } else if hovered {
-        (tint(t.accent_cpu, 14), tint(t.accent_cpu, 160))
+        (tint(t.accent, 14), tint(t.accent, 160))
     } else {
         (Color32::TRANSPARENT, tint(t.card_border, 80))
     };
@@ -407,7 +406,7 @@ fn swatch(ui: &mut Ui, look: &Look, id: ThemeId, selected: bool, width: f32) -> 
 
     let preview = Theme::from_id(id);
     let chip = Rect::from_min_size(rect.left_center() + Vec2::new(7.0, -8.0), Vec2::splat(16.0));
-    p.rect_filled(chip, CornerRadius::same(2), preview.hover_bg);
+    p.rect_filled(chip, CornerRadius::same(2), preview.accent);
     p.rect_filled(
         Rect::from_min_max(chip.min, chip.center_bottom()),
         CornerRadius {
@@ -528,9 +527,9 @@ fn hud_mode_picker(ui: &mut Ui, look: &Look, current: HudMode) -> Option<HudMode
             });
             let selected = mode == current;
             let (fill, outline, text) = if selected {
-                (tint(t.accent_cpu, 28), t.accent_cpu, t.accent_cpu)
+                (tint(t.accent, 28), t.accent, t.accent)
             } else if resp.hovered() {
-                (tint(t.accent_cpu, 14), tint(t.accent_cpu, 160), t.text_primary)
+                (tint(t.accent, 14), tint(t.accent, 160), t.text_primary)
             } else {
                 (Color32::TRANSPARENT, tint(t.card_border, 80), look.body)
             };
@@ -701,7 +700,7 @@ fn passthrough(ui: &mut Ui, look: &Look) {
         let c = rect.center();
         let r = 6.0_f32;
         let gap = 2.2;
-        let stroke = Stroke::new(1.4, t.accent_cpu);
+        let stroke = Stroke::new(1.4, t.accent);
         let p = ui.painter();
         p.circle_stroke(c, r, stroke);
         p.line_segment(
@@ -720,7 +719,7 @@ fn passthrough(ui: &mut Ui, look: &Look) {
             [c + egui::vec2(r + gap, 0.0), c + egui::vec2(r + gap + 4.0, 0.0)],
             stroke,
         );
-        p.circle_filled(c, 1.4, t.accent_cpu);
+        p.circle_filled(c, 1.4, t.accent);
 
         ui.add_space(4.0);
         ui.label(mono(
@@ -818,7 +817,7 @@ fn who_made_this(ui: &mut Ui, look: &Look) {
     let t = look.t;
     ui.vertical_centered(|ui| {
         ui.add_space(4.0);
-        ui.label(mono("BagPipes", t.accent_cpu, 16.0).strong());
+        ui.label(mono("BagPipes", t.accent, 16.0).strong());
         ui.add_space(3.0);
         ui.label(mono(format!("\"{MOTTO}\""), look.hint, 10.5).italics());
         ui.add_space(8.0);
@@ -856,12 +855,12 @@ fn fold(ui: &mut Ui, look: &Look, key: &str, title: &str, default_open: bool, ad
     p.rect_filled(
         rect,
         CornerRadius::same(3),
-        tint(t.accent_cpu, if resp.hovered() { 38 } else { 22 }),
+        tint(t.accent, if resp.hovered() { 38 } else { 22 }),
     );
     p.rect_filled(
         Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())),
         CornerRadius::same(2),
-        t.accent_cpu,
+        t.accent,
     );
     // Chevron: points right when closed and turns to point down as the section opens.
     let c = rect.left_center() + Vec2::new(16.0, 0.0);
@@ -869,13 +868,13 @@ fn fold(ui: &mut Ui, look: &Look, key: &str, title: &str, default_open: bool, ad
     let points = [Vec2::new(-4.0, -2.5), Vec2::new(4.0, -2.5), Vec2::new(0.0, 3.0)]
         .map(|v| c + rot * v)
         .to_vec();
-    p.add(Shape::convex_polygon(points, t.accent_cpu, Stroke::NONE));
+    p.add(Shape::convex_polygon(points, t.accent, Stroke::NONE));
     p.text(
         rect.left_center() + Vec2::new(28.0, 0.0),
         Align2::LEFT_CENTER,
         title,
         FontId::new(11.5, FontFamily::Monospace),
-        t.accent_cpu,
+        t.accent,
     );
 
     state.show_body_unindented(ui, |ui| {
@@ -907,7 +906,7 @@ fn row(ui: &mut Ui, look: &Look, label: &str, value: &str) {
 fn row_link(ui: &mut Ui, look: &Look, label: &str, link_text: &str, url: &str) {
     ui.horizontal(|ui| {
         ui.label(mono(format!("{:<10}", label), look.body, 11.5));
-        ui.hyperlink_to(mono(link_text, look.t.accent_cpu, 11.5), url);
+        ui.hyperlink_to(mono(link_text, look.t.accent, 11.5), url);
     });
 }
 

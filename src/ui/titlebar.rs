@@ -49,7 +49,7 @@ pub fn show(
             ""
         };
         if !title.is_empty() {
-            ui.label(RichText::new(title).color(theme.accent_cpu).size(14.0).strong());
+            ui.label(RichText::new(title).color(theme.accent).size(14.0).strong());
         }
 
         // Invisible drag region — guaranteed ≥ 30 px wide regardless of window size
@@ -172,7 +172,7 @@ fn about_btn(ui: &mut Ui, theme: &Theme) -> Response {
 fn passthrough_btn(ui: &mut Ui, theme: &Theme, active: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     let color = if active {
-        theme.accent_cpu
+        theme.accent
     } else if resp.hovered() {
         theme.text_primary
     } else {

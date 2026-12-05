@@ -59,6 +59,9 @@ pub struct Theme {
     pub text_subtle: Color32,
     pub text_dim: Color32,
 
+    /// The theme's own accent: title, Settings chrome, links and the hover/active glow.
+    pub accent: Color32,
+
     // Metric accents
     pub accent_cpu: Color32,
     pub accent_mem: Color32,
@@ -71,21 +74,29 @@ pub struct Theme {
     pub ok: Color32,
     pub warn: Color32,
     pub crit: Color32,
-
 }
 
-// Shared accent colours for the dark themes. Coral Storm, Jizo and Washi carry their own: the same
-// hues, at a lightness that reaches 4.5:1 on their surfaces (Coral Storm's `#005151` panel is too
-// light for the reds; the two light themes need every accent darkened).
+// Palettes are the vault's Theme-Palettes-and-Templates.md table as of 2026-12-05b, mapped onto this
+// app's fields the same way for every theme: bg = background, card_bg = text_dim = panel,
+// titlebar_bg = slider_track, card_border = widget_border, hover_bg = selection_bg,
+// text_primary = text, text_subtle = text_muted, ok/warn/crit = success/warning/error.
+//
+// The metric accents are this app's own and are drawn as text on cards and the window, so they must
+// reach 4.5:1 on bg and card_bg. The dark themes share the neon set below, with a few reds lifted per
+// theme where a surface is too light for them; the two light themes share a darker set of the same hues.
 const ACCENT_CPU:  Color32 = Color32::from_rgb(0xff, 0x55, 0x33);
 const ACCENT_MEM:  Color32 = Color32::from_rgb(0x00, 0xff, 0xdd);
 const ACCENT_GPU:  Color32 = Color32::from_rgb(0xff, 0x88, 0x66);
 const ACCENT_NET:  Color32 = Color32::from_rgb(0x00, 0xdd, 0xbb);
 const ACCENT_DISK: Color32 = Color32::from_rgb(0xff, 0x44, 0x22);
 const ACCENT_TEMP: Color32 = Color32::from_rgb(0xff, 0x22, 0x00);
-const OK:          Color32 = Color32::from_rgb(0x00, 0xdd, 0xbb);
-const WARN:        Color32 = Color32::from_rgb(0xff, 0xaa, 0x22);
-const CRIT:        Color32 = Color32::from_rgb(0xff, 0x22, 0x11);
+
+const LIGHT_CPU:  Color32 = Color32::from_rgb(0x9f, 0x35, 0x20);
+const LIGHT_MEM:  Color32 = Color32::from_rgb(0x00, 0x65, 0x57);
+const LIGHT_GPU:  Color32 = Color32::from_rgb(0x87, 0x48, 0x36);
+const LIGHT_NET:  Color32 = Color32::from_rgb(0x00, 0x66, 0x56);
+const LIGHT_DISK: Color32 = Color32::from_rgb(0xa7, 0x2d, 0x16);
+const LIGHT_TEMP: Color32 = Color32::from_rgb(0xb2, 0x18, 0x00);
 
 impl Default for Theme {
     fn default() -> Self { Self::from_id(ThemeId::ColdSteel) }
@@ -94,129 +105,174 @@ impl Default for Theme {
 impl Theme {
     pub fn from_id(id: ThemeId) -> Self {
         match id {
+            // Dark teal. Temperature lifted: the shared red is 4.32:1 on this background.
             ThemeId::CoralStorm => Self {
-                bg:           Color32::from_rgb(0x00, 0x12, 0x12),
-                card_bg:      Color32::from_rgb(0x00, 0x51, 0x51),
-                card_border:  Color32::from_rgb(0x00, 0x38, 0x38),
-                titlebar_bg:  Color32::from_rgb(0x00, 0x0a, 0x0a),
-                hover_bg:     Color32::from_rgb(0x00, 0x2c, 0x2c),
+                bg:           Color32::from_rgb(0x07, 0x10, 0x10),
+                card_bg:      Color32::from_rgb(0x13, 0x21, 0x22),
+                card_border:  Color32::from_rgb(0x87, 0x9c, 0x97),
+                titlebar_bg:  Color32::from_rgb(0x19, 0x2b, 0x2b),
+                hover_bg:     Color32::from_rgb(0x8f, 0x56, 0x54),
                 text_primary: Color32::from_rgb(0xff, 0xf4, 0xee),
-                text_subtle:  Color32::from_rgb(0xff, 0xf5, 0x71),
-                text_dim:     Color32::from_rgb(0x00, 0x2c, 0x2c),
-                accent_cpu:   Color32::from_rgb(0xff, 0x9e, 0x8a),
+                text_subtle:  Color32::from_rgb(0xcc, 0xba, 0xb0),
+                text_dim:     Color32::from_rgb(0x13, 0x21, 0x22),
+                accent:       Color32::from_rgb(0xd2, 0xf8, 0xdc),
+                accent_cpu:   ACCENT_CPU,
                 accent_mem:   ACCENT_MEM,
-                accent_gpu:   Color32::from_rgb(0xff, 0x9e, 0x82),
+                accent_gpu:   ACCENT_GPU,
                 accent_net:   ACCENT_NET,
-                accent_disk:  Color32::from_rgb(0xff, 0x9d, 0x8b),
-                accent_temp:  Color32::from_rgb(0xff, 0x9d, 0x8e),
-                ok: OK, warn: WARN,
-                crit:         Color32::from_rgb(0xff, 0x9d, 0x95),
+                accent_disk:  ACCENT_DISK,
+                accent_temp:  Color32::from_rgb(0xff, 0x39, 0x1b),
+                ok:           Color32::from_rgb(0xa2, 0xd3, 0xa3),
+                warn:         Color32::from_rgb(0xe3, 0xbe, 0x8c),
+                crit:         Color32::from_rgb(0xd2, 0x91, 0x90),
             },
+            // Deep green (2026-10-11b, restored 2026-12-03). Its background is the lightest of the dark
+            // themes, so the disk and temperature reds are lifted to reach 4.5:1.
             ThemeId::Shibui => Self {
-                bg:           Color32::from_rgb(0x14, 0x0a, 0x0c),
-                card_bg:      Color32::from_rgb(0x24, 0x13, 0x18),
-                card_border:  Color32::from_rgb(0x18, 0x0d, 0x10),
-                titlebar_bg:  Color32::from_rgb(0x0a, 0x05, 0x06),
-                hover_bg:     Color32::from_rgb(0x1c, 0x0f, 0x12),
-                text_primary: Color32::from_rgb(0xed, 0xe3, 0xd6),
-                text_subtle:  Color32::from_rgb(0xa8, 0x8a, 0x8c),
-                text_dim:     Color32::from_rgb(0x24, 0x13, 0x18),
-                accent_cpu: ACCENT_CPU, accent_mem: ACCENT_MEM, accent_gpu: ACCENT_GPU,
-                accent_net: ACCENT_NET, accent_disk: ACCENT_DISK, accent_temp: ACCENT_TEMP,
-                ok: OK, warn: WARN, crit: CRIT,
+                bg:           Color32::from_rgb(0x23, 0x2a, 0x27),
+                card_bg:      Color32::from_rgb(0x19, 0x29, 0x23),
+                card_border:  Color32::from_rgb(0x41, 0xa4, 0x5e),
+                titlebar_bg:  Color32::from_rgb(0x1c, 0x37, 0x2e),
+                hover_bg:     Color32::from_rgb(0xa0, 0x54, 0x4c),
+                text_primary: Color32::from_rgb(0xe9, 0xec, 0xeb),
+                text_subtle:  Color32::from_rgb(0x92, 0xc8, 0xa2),
+                text_dim:     Color32::from_rgb(0x19, 0x29, 0x23),
+                accent:       Color32::from_rgb(0x9a, 0xe8, 0x7c),
+                accent_cpu:   ACCENT_CPU,
+                accent_mem:   ACCENT_MEM,
+                accent_gpu:   ACCENT_GPU,
+                accent_net:   ACCENT_NET,
+                accent_disk:  Color32::from_rgb(0xff, 0x55, 0x36),
+                accent_temp:  Color32::from_rgb(0xff, 0x55, 0x3b),
+                ok:           Color32::from_rgb(0x56, 0xdc, 0x5d),
+                warn:         Color32::from_rgb(0xdc, 0xb1, 0x56),
+                crit:         Color32::from_rgb(0xe5, 0x80, 0x80),
             },
+            // Neutral grey with an orchid accent. Temperature lifted to reach 4.5:1 on the panel.
             ThemeId::Kasane => Self {
-                bg:           Color32::from_rgb(0x0d, 0x07, 0x14),
-                card_bg:      Color32::from_rgb(0x1c, 0x0f, 0x2b),
-                card_border:  Color32::from_rgb(0x14, 0x0a, 0x1e),
-                titlebar_bg:  Color32::from_rgb(0x06, 0x03, 0x0a),
-                hover_bg:     Color32::from_rgb(0x17, 0x0c, 0x22),
-                text_primary: Color32::from_rgb(0xf7, 0xcf, 0xd4),
-                text_subtle:  Color32::from_rgb(0xa8, 0x7c, 0xc2),
-                text_dim:     Color32::from_rgb(0x1c, 0x0f, 0x2b),
-                accent_cpu: ACCENT_CPU, accent_mem: ACCENT_MEM, accent_gpu: ACCENT_GPU,
-                accent_net: ACCENT_NET, accent_disk: ACCENT_DISK, accent_temp: ACCENT_TEMP,
-                ok: OK, warn: WARN, crit: CRIT,
+                bg:           Color32::from_rgb(0x17, 0x18, 0x18),
+                card_bg:      Color32::from_rgb(0x22, 0x24, 0x24),
+                card_border:  Color32::from_rgb(0x6c, 0x80, 0x7f),
+                titlebar_bg:  Color32::from_rgb(0x2b, 0x2d, 0x2d),
+                hover_bg:     Color32::from_rgb(0x51, 0x3c, 0x4a),
+                text_primary: Color32::from_rgb(0xea, 0xeb, 0xeb),
+                text_subtle:  Color32::from_rgb(0xaa, 0xb1, 0xb0),
+                text_dim:     Color32::from_rgb(0x22, 0x24, 0x24),
+                accent:       Color32::from_rgb(0xb8, 0x81, 0xa7),
+                accent_cpu:   ACCENT_CPU,
+                accent_mem:   ACCENT_MEM,
+                accent_gpu:   ACCENT_GPU,
+                accent_net:   ACCENT_NET,
+                accent_disk:  ACCENT_DISK,
+                accent_temp:  Color32::from_rgb(0xff, 0x48, 0x2b),
+                ok:           Color32::from_rgb(0x69, 0xc1, 0x7e),
+                warn:         Color32::from_rgb(0xb6, 0x95, 0x5e),
+                crit:         Color32::from_rgb(0xdc, 0xaf, 0xac),
             },
+            // The default. Wada combination 344: Lyons blue and aconite violet (2026-12-05).
             ThemeId::ColdSteel => Self {
-                bg:           Color32::from_rgb(0x0a, 0x0b, 0x0d),
-                card_bg:      Color32::from_rgb(0x16, 0x17, 0x1b),
-                card_border:  Color32::from_rgb(0x3f, 0x6f, 0x99),
-                titlebar_bg:  Color32::from_rgb(0x06, 0x07, 0x0a),
-                hover_bg:     Color32::from_rgb(0x29, 0x67, 0xcc),
-                text_primary: Color32::from_rgb(0xe8, 0xec, 0xf1),
-                text_subtle:  Color32::from_rgb(0x7f, 0x8f, 0xa6),
-                text_dim:     Color32::from_rgb(0x16, 0x17, 0x1b),
-                accent_cpu: ACCENT_CPU, accent_mem: ACCENT_MEM, accent_gpu: ACCENT_GPU,
-                accent_net: ACCENT_NET, accent_disk: ACCENT_DISK, accent_temp: ACCENT_TEMP,
-                ok: OK, warn: WARN, crit: CRIT,
+                bg:           Color32::from_rgb(0x0c, 0x0e, 0x0f),
+                card_bg:      Color32::from_rgb(0x14, 0x16, 0x17),
+                card_border:  Color32::from_rgb(0x55, 0x69, 0x8d),
+                titlebar_bg:  Color32::from_rgb(0x1c, 0x1e, 0x1f),
+                hover_bg:     Color32::from_rgb(0x28, 0x4b, 0x88),
+                text_primary: Color32::from_rgb(0xe9, 0xec, 0xed),
+                text_subtle:  Color32::from_rgb(0xa4, 0xb2, 0xc9),
+                text_dim:     Color32::from_rgb(0x14, 0x16, 0x17),
+                accent:       Color32::from_rgb(0x67, 0x92, 0xdd),
+                accent_cpu:   ACCENT_CPU,
+                accent_mem:   ACCENT_MEM,
+                accent_gpu:   ACCENT_GPU,
+                accent_net:   ACCENT_NET,
+                accent_disk:  ACCENT_DISK,
+                accent_temp:  ACCENT_TEMP,
+                ok:           Color32::from_rgb(0x79, 0xbf, 0x7d),
+                warn:         Color32::from_rgb(0xc3, 0x9e, 0x60),
+                crit:         Color32::from_rgb(0xd9, 0x70, 0x66),
             },
-            // Light since vault 2026-10-10h: Coral Storm inverted.
+            // Light. Wada combination 295: straw yellow and ultramarine (2026-12-05b).
             ThemeId::Jizo => Self {
-                bg:           Color32::from_rgb(0xff, 0xed, 0xed),
-                card_bg:      Color32::from_rgb(0xff, 0xae, 0xae),
-                card_border:  Color32::from_rgb(0x82, 0x60, 0x67),
-                titlebar_bg:  Color32::from_rgb(0xff, 0xd3, 0xd3),
-                hover_bg:     Color32::from_rgb(0x5e, 0xb6, 0xb6),
-                text_primary: Color32::from_rgb(0x00, 0x0b, 0x11),
-                text_subtle:  Color32::from_rgb(0x00, 0x0a, 0x8e),
-                text_dim:     Color32::from_rgb(0xff, 0xae, 0xae),
-                accent_cpu:   Color32::from_rgb(0x9e, 0x1a, 0x00),
-                accent_mem:   Color32::from_rgb(0x00, 0x5b, 0x4f),
-                accent_gpu:   Color32::from_rgb(0x9a, 0x22, 0x00),
-                accent_net:   Color32::from_rgb(0x00, 0x5b, 0x4d),
-                accent_disk:  Color32::from_rgb(0x9f, 0x18, 0x00),
-                accent_temp:  Color32::from_rgb(0xa0, 0x15, 0x00),
-                ok:           Color32::from_rgb(0x00, 0x5b, 0x4d),
-                warn:         Color32::from_rgb(0x72, 0x46, 0x00),
-                crit:         Color32::from_rgb(0xa3, 0x0c, 0x00),
+                bg:           Color32::from_rgb(0xd9, 0xd6, 0x9c),
+                card_bg:      Color32::from_rgb(0xdf, 0xdd, 0xb6),
+                card_border:  Color32::from_rgb(0x36, 0x64, 0x8f),
+                titlebar_bg:  Color32::from_rgb(0xd9, 0xc0, 0x9f),
+                hover_bg:     Color32::from_rgb(0x99, 0xb4, 0xd0),
+                text_primary: Color32::from_rgb(0x1e, 0x0e, 0x3f),
+                text_subtle:  Color32::from_rgb(0x22, 0x50, 0x79),
+                text_dim:     Color32::from_rgb(0xdf, 0xdd, 0xb6),
+                accent:       Color32::from_rgb(0x00, 0x6e, 0xb8),
+                accent_cpu:   LIGHT_CPU,
+                accent_mem:   LIGHT_MEM,
+                accent_gpu:   LIGHT_GPU,
+                accent_net:   LIGHT_NET,
+                accent_disk:  LIGHT_DISK,
+                accent_temp:  LIGHT_TEMP,
+                ok:           Color32::from_rgb(0x00, 0x5c, 0x27),
+                warn:         Color32::from_rgb(0x6f, 0x47, 0x00),
+                crit:         Color32::from_rgb(0x61, 0x00, 0x12),
             },
+            // Near-black with a pink accent.
             ThemeId::HotSteel => Self {
-                bg:           Color32::from_rgb(0x0d, 0x0a, 0x0b),
-                card_bg:      Color32::from_rgb(0x1b, 0x15, 0x17),
-                card_border:  Color32::from_rgb(0x9f, 0x4f, 0x6f),
-                titlebar_bg:  Color32::from_rgb(0x08, 0x06, 0x07),
-                hover_bg:     Color32::from_rgb(0xc4, 0x29, 0x6b),
-                text_primary: Color32::from_rgb(0xf1, 0xe8, 0xec),
-                text_subtle:  Color32::from_rgb(0xa6, 0x80, 0x8a),
-                text_dim:     Color32::from_rgb(0x1b, 0x15, 0x17),
-                accent_cpu: ACCENT_CPU, accent_mem: ACCENT_MEM, accent_gpu: ACCENT_GPU,
-                accent_net: ACCENT_NET, accent_disk: ACCENT_DISK, accent_temp: ACCENT_TEMP,
-                ok: OK, warn: WARN, crit: CRIT,
+                bg:           Color32::from_rgb(0x0c, 0x0a, 0x0b),
+                card_bg:      Color32::from_rgb(0x16, 0x14, 0x14),
+                card_border:  Color32::from_rgb(0x75, 0x70, 0x71),
+                titlebar_bg:  Color32::from_rgb(0x1e, 0x1c, 0x1d),
+                hover_bg:     Color32::from_rgb(0x30, 0x5c, 0x61),
+                text_primary: Color32::from_rgb(0xdb, 0xd6, 0xd7),
+                text_subtle:  Color32::from_rgb(0xa3, 0x9c, 0x9e),
+                text_dim:     Color32::from_rgb(0x16, 0x14, 0x14),
+                accent:       Color32::from_rgb(0xdf, 0x6a, 0x92),
+                accent_cpu:   ACCENT_CPU,
+                accent_mem:   ACCENT_MEM,
+                accent_gpu:   ACCENT_GPU,
+                accent_net:   ACCENT_NET,
+                accent_disk:  ACCENT_DISK,
+                accent_temp:  ACCENT_TEMP,
+                ok:           Color32::from_rgb(0x79, 0xbf, 0x7d),
+                warn:         Color32::from_rgb(0xc3, 0x9e, 0x60),
+                crit:         Color32::from_rgb(0xd9, 0x70, 0x66),
             },
-            // Vault Theme-Palettes-and-Templates.md, added 2026-10-09: near-black terminal greys.
+            // Wada combination 2: Tyrian-blue surfaces, ice-blue accent (2026-12-05).
             ThemeId::Terminal => Self {
-                bg:           Color32::from_rgb(0x0c, 0x0c, 0x0c),
-                card_bg:      Color32::from_rgb(0x14, 0x14, 0x14),
-                card_border:  Color32::from_rgb(0x70, 0x70, 0x70),
-                titlebar_bg:  Color32::from_rgb(0x06, 0x06, 0x06),
-                hover_bg:     Color32::from_rgb(0x00, 0x60, 0x68),
-                text_primary: Color32::from_rgb(0xd0, 0xd0, 0xd0),
-                text_subtle:  Color32::from_rgb(0x8a, 0x8a, 0x8a),
-                text_dim:     Color32::from_rgb(0x14, 0x14, 0x14),
-                accent_cpu: ACCENT_CPU, accent_mem: ACCENT_MEM, accent_gpu: ACCENT_GPU,
-                accent_net: ACCENT_NET, accent_disk: ACCENT_DISK, accent_temp: ACCENT_TEMP,
-                ok: OK, warn: WARN, crit: CRIT,
+                bg:           Color32::from_rgb(0x04, 0x11, 0x1b),
+                card_bg:      Color32::from_rgb(0x0b, 0x1a, 0x25),
+                card_border:  Color32::from_rgb(0x4a, 0x73, 0x7d),
+                titlebar_bg:  Color32::from_rgb(0x13, 0x22, 0x2e),
+                hover_bg:     Color32::from_rgb(0x26, 0x51, 0x71),
+                text_primary: Color32::from_rgb(0xe3, 0xf1, 0xf5),
+                text_subtle:  Color32::from_rgb(0x95, 0xb8, 0xc1),
+                text_dim:     Color32::from_rgb(0x0b, 0x1a, 0x25),
+                accent:       Color32::from_rgb(0x80, 0xcb, 0xde),
+                accent_cpu:   ACCENT_CPU,
+                accent_mem:   ACCENT_MEM,
+                accent_gpu:   ACCENT_GPU,
+                accent_net:   ACCENT_NET,
+                accent_disk:  ACCENT_DISK,
+                accent_temp:  ACCENT_TEMP,
+                ok:           Color32::from_rgb(0x79, 0xbf, 0x7d),
+                warn:         Color32::from_rgb(0xc3, 0x9e, 0x60),
+                crit:         Color32::from_rgb(0xd9, 0x70, 0x66),
             },
-            // Vault 2026-10-10c, light: rice-paper and pale-green surfaces, black ink.
+            // Light. Wada combination 290: parchment and sage, olive ink (2026-12-05b).
             ThemeId::Washi => Self {
-                bg:           Color32::from_rgb(0xf3, 0xed, 0xe0),
-                card_bg:      Color32::from_rgb(0xe7, 0xff, 0xe5),
-                card_border:  Color32::from_rgb(0x7a, 0x6d, 0x5a),
-                titlebar_bg:  Color32::from_rgb(0xd5, 0xf1, 0xd4),
-                hover_bg:     Color32::from_rgb(0xf2, 0xcd, 0xbd),
-                text_primary: Color32::from_rgb(0x00, 0x00, 0x00),
-                text_subtle:  Color32::from_rgb(0x59, 0x4e, 0x42),
-                text_dim:     Color32::from_rgb(0xe7, 0xff, 0xe5),
-                accent_cpu:   Color32::from_rgb(0xcc, 0x22, 0x00),
-                accent_mem:   Color32::from_rgb(0x00, 0x76, 0x67),
-                accent_gpu:   Color32::from_rgb(0xc7, 0x2c, 0x00),
-                accent_net:   Color32::from_rgb(0x00, 0x76, 0x64),
-                accent_disk:  Color32::from_rgb(0xcd, 0x20, 0x00),
-                accent_temp:  Color32::from_rgb(0xce, 0x1c, 0x00),
-                ok:           Color32::from_rgb(0x00, 0x76, 0x64),
-                warn:         Color32::from_rgb(0x95, 0x5c, 0x00),
-                crit:         Color32::from_rgb(0xd2, 0x0f, 0x00),
+                bg:           Color32::from_rgb(0xd8, 0xd3, 0xbe),
+                card_bg:      Color32::from_rgb(0xd1, 0xdd, 0xd4),
+                card_border:  Color32::from_rgb(0x61, 0x64, 0x3e),
+                titlebar_bg:  Color32::from_rgb(0xb3, 0xc9, 0xba),
+                hover_bg:     Color32::from_rgb(0x8a, 0xb8, 0x99),
+                text_primary: Color32::from_rgb(0x1b, 0x1d, 0x00),
+                text_subtle:  Color32::from_rgb(0x50, 0x53, 0x2f),
+                text_dim:     Color32::from_rgb(0xd1, 0xdd, 0xd4),
+                accent:       Color32::from_rgb(0x5f, 0x34, 0x38),
+                accent_cpu:   LIGHT_CPU,
+                accent_mem:   LIGHT_MEM,
+                accent_gpu:   LIGHT_GPU,
+                accent_net:   LIGHT_NET,
+                accent_disk:  LIGHT_DISK,
+                accent_temp:  LIGHT_TEMP,
+                ok:           Color32::from_rgb(0x00, 0x5c, 0x27),
+                warn:         Color32::from_rgb(0x6f, 0x47, 0x00),
+                crit:         Color32::from_rgb(0x61, 0x00, 0x12),
             },
         }
     }
@@ -271,20 +327,20 @@ impl Theme {
         visuals.widgets.inactive.expansion = 0.0;
 
         visuals.widgets.hovered.bg_fill = self.hover_bg;
-        visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, self.accent_cpu);
-        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, self.accent_cpu);
+        visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, self.accent);
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, self.accent);
         visuals.widgets.hovered.corner_radius = CornerRadius::same(4);
         visuals.widgets.hovered.expansion = 0.0;                     // NEVER > 0 — causes layout shift/bounce
 
         visuals.widgets.active.bg_fill = self.hover_bg;
-        visuals.widgets.active.fg_stroke = Stroke::new(1.0, self.accent_cpu);
-        visuals.widgets.active.bg_stroke = Stroke::new(1.0, self.accent_cpu);
+        visuals.widgets.active.fg_stroke = Stroke::new(1.0, self.accent);
+        visuals.widgets.active.bg_stroke = Stroke::new(1.0, self.accent);
         visuals.widgets.active.corner_radius = CornerRadius::same(4);
         visuals.widgets.active.expansion = 0.0;                      // NEVER > 0 — causes layout shift/bounce
 
         visuals.widgets.open.bg_fill = self.hover_bg;
-        visuals.widgets.open.fg_stroke = Stroke::new(1.0, self.accent_cpu);
-        visuals.widgets.open.bg_stroke = Stroke::new(1.0, self.accent_cpu); // match other states — prevents open-state bounce
+        visuals.widgets.open.fg_stroke = Stroke::new(1.0, self.accent);
+        visuals.widgets.open.bg_stroke = Stroke::new(1.0, self.accent); // match other states — prevents open-state bounce
         visuals.widgets.open.corner_radius = CornerRadius::same(4);
         visuals.widgets.open.expansion = 0.0;
 
@@ -319,37 +375,46 @@ mod tests {
     use super::{contrast, Theme, ThemeId};
     use egui::Color32;
 
-    /// Body text 7:1, and 4.5:1 for everything else drawn as text (card labels and values, the
-    /// title), on every surface text sits on. The metric accents are text here, not only strokes.
+    /// The vault's minimums on every surface (body text 7:1, muted and status text 4.5:1, the accent
+    /// 3:1), plus 4.5:1 for the metric accents on the surfaces they are drawn on (cards and window;
+    /// they are text here, not only strokes) and for body text on the hover/selection fill.
     #[test]
     fn every_theme_meets_contrast_minimums() {
         let mut failures = Vec::new();
         for &id in ThemeId::ALL {
             let t = Theme::from_id(id);
-            let surfaces = [("bg", t.bg), ("card_bg", t.card_bg), ("titlebar_bg", t.titlebar_bg)];
-            let rules = [
-                ("text_primary", t.text_primary, 7.0),
-                ("text_subtle", t.text_subtle, 4.5),
-                ("accent_cpu", t.accent_cpu, 4.5),
-                ("accent_mem", t.accent_mem, 4.5),
-                ("accent_gpu", t.accent_gpu, 4.5),
-                ("accent_net", t.accent_net, 4.5),
-                ("accent_disk", t.accent_disk, 4.5),
-                ("accent_temp", t.accent_temp, 4.5),
-                ("ok", t.ok, 4.5),
-                ("warn", t.warn, 4.5),
-                ("crit", t.crit, 4.5),
-            ];
-            for (token, fg, min) in rules {
-                for (surface, bg) in surfaces {
+            let all = [("bg", t.bg), ("card_bg", t.card_bg), ("titlebar_bg", t.titlebar_bg)];
+            let cards = &all[..2];
+            let mut check = |token: &str, fg: Color32, min: f64, surfaces: &[(&str, Color32)]| {
+                for &(surface, bg) in surfaces {
                     let ratio = contrast(fg, bg);
                     if ratio < min {
                         failures.push(format!("{}: {token} on {surface} = {ratio:.2} < {min}", id.label()));
                     }
                 }
+            };
+            check("text_primary", t.text_primary, 7.0, &all);
+            check("text_subtle", t.text_subtle, 4.5, &all);
+            check("accent", t.accent, 3.0, &all);
+            check("card_border", t.card_border, 3.0, &all);
+            check("ok", t.ok, 4.5, &all);
+            check("warn", t.warn, 4.5, &all);
+            check("crit", t.crit, 4.5, &all);
+            check("text_primary", t.text_primary, 4.5, &[("hover_bg", t.hover_bg)]);
+            for (token, fg) in [
+                ("accent_cpu", t.accent_cpu),
+                ("accent_mem", t.accent_mem),
+                ("accent_gpu", t.accent_gpu),
+                ("accent_net", t.accent_net),
+                ("accent_disk", t.accent_disk),
+                ("accent_temp", t.accent_temp),
+            ] {
+                check(token, fg, 4.5, cards);
             }
         }
-        assert!(failures.is_empty(), "contrast failures:\n{}", failures.join("\n"));
+        assert!(failures.is_empty(), "contrast failures:
+{}", failures.join("
+"));
     }
 
     /// Pins the formula to published values, so a broken `contrast` cannot pass the gate above.
