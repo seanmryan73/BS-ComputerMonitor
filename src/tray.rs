@@ -1,4 +1,4 @@
-// Author  : Sean Ryan <seanmryan@gmail.com>
+// Author  : Sean Ryan
 // Company : BagPipes
 
 //! Windows system tray icon — live stats tooltip, right-click Exit / Show.

@@ -1,4 +1,4 @@
-// Author  : Sean Ryan <seanmryan@gmail.com>
+// Author  : Sean Ryan
 // Company : BagPipes
 
 //! Core data models shared between the collector and UI layers.

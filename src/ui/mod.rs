@@ -1,4 +1,4 @@
-// Author  : Sean Ryan <seanmryan@gmail.com>
+// Author  : Sean Ryan
 // Company : BagPipes
 
 //! UI rendering — called once per frame from `MonitorApp`'s [`eframe::App::ui`].

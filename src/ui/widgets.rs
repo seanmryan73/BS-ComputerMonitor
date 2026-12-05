@@ -1,4 +1,4 @@
-// Author  : Sean Ryan <seanmryan@gmail.com>
+// Author  : Sean Ryan
 // Company : BagPipes
 
 //! Reusable low-level widgets: sparkline, card frame, glow card.

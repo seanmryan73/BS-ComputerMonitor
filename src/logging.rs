@@ -1,4 +1,4 @@
-// Author  : Sean Ryan <seanmryan@gmail.com>
+// Author  : Sean Ryan
 // Company : BagPipes
 
 //! File logging per the vault's Rust-Desktop-Standards § Logging Standard.

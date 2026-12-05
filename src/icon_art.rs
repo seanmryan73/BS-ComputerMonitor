@@ -1,4 +1,4 @@
-// Author  : Sean Ryan <seanmryan@gmail.com>
+// Author  : Sean Ryan
 // Company : BagPipes
 
 // Shared generator for the app icon: window/taskbar icon (src/main.rs), system tray icon

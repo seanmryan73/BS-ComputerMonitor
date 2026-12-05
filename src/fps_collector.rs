@@ -1,4 +1,4 @@
-// Author  : Sean Ryan <seanmryan@gmail.com>
+// Author  : Sean Ryan
 // Company : BagPipes
 
 //! FPS counter — ETW-based when admin (counts every DXGI Present_Stop), WGC

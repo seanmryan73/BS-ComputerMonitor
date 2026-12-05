@@ -1,4 +1,4 @@
-// Author  : Sean Ryan <seanmryan@gmail.com>
+// Author  : Sean Ryan
 // Company : BagPipes
 
 //! Every Rust source file carries the Author / Company header.
@@ -33,8 +33,12 @@ fn header_problem(text: &str) -> Option<String> {
     let top: Vec<&str> = text.lines().take(HEADER_WINDOW).collect();
     let find = |prefix: &str| top.iter().find_map(|line| line.strip_prefix(prefix)).map(str::trim);
 
-    if find("// Author  :") != Some("Sean Ryan <seanmryan@gmail.com>") {
-        return Some("missing or wrong `// Author  : Sean Ryan <seanmryan@gmail.com>`".into());
+    // The address is optional: a header loses it the next time its file is edited (§ Author Identity).
+    if !matches!(
+        find("// Author  :"),
+        Some("Sean Ryan" | "Sean Ryan <seanmryan@gmail.com>")
+    ) {
+        return Some("missing or wrong `// Author  : Sean Ryan`".into());
     }
     if find("// Company :") != Some("BagPipes") {
         return Some("missing or wrong `// Company : BagPipes`".into());
@@ -74,5 +78,7 @@ fn every_rust_source_file_carries_the_standard_header() {
 #[test]
 fn a_file_with_no_header_is_reported() {
     assert!(header_problem("//! just docs\nfn main() {}\n").is_some());
+    assert!(header_problem("// Author  : Sean Ryan\n// Company : BagPipes\n").is_none());
     assert!(header_problem("// Author  : Sean Ryan <seanmryan@gmail.com>\n// Company : BagPipes\n").is_none());
+    assert!(header_problem("// Author  : Someone Else\n// Company : BagPipes\n").is_some());
 }
