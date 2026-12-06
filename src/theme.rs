@@ -11,10 +11,11 @@ pub enum ThemeId {
     CoralStorm,
     Shibui,
     Kasane,
-    #[default]
     ColdSteel,
     Jizo,
     HotSteel,
+    /// The default: Sean's recorded exception to the vault's Cold Steel (2026-12-05).
+    #[default]
     Terminal,
     Washi,
 }
@@ -99,7 +100,7 @@ const LIGHT_DISK: Color32 = Color32::from_rgb(0xa7, 0x2d, 0x16);
 const LIGHT_TEMP: Color32 = Color32::from_rgb(0xb2, 0x18, 0x00);
 
 impl Default for Theme {
-    fn default() -> Self { Self::from_id(ThemeId::ColdSteel) }
+    fn default() -> Self { Self::from_id(ThemeId::default()) }
 }
 
 impl Theme {
@@ -169,7 +170,7 @@ impl Theme {
                 warn:         Color32::from_rgb(0xb6, 0x95, 0x5e),
                 crit:         Color32::from_rgb(0xdc, 0xaf, 0xac),
             },
-            // The default. Wada combination 344: Lyons blue and aconite violet (2026-12-05).
+            // Wada combination 344: Lyons blue and aconite violet (2026-12-05).
             ThemeId::ColdSteel => Self {
                 bg:           Color32::from_rgb(0x0c, 0x0e, 0x0f),
                 card_bg:      Color32::from_rgb(0x14, 0x16, 0x17),
@@ -232,7 +233,7 @@ impl Theme {
                 warn:         Color32::from_rgb(0xc3, 0x9e, 0x60),
                 crit:         Color32::from_rgb(0xd9, 0x70, 0x66),
             },
-            // Wada combination 2: Tyrian-blue surfaces, ice-blue accent (2026-12-05).
+            // The default. Wada combination 2: Tyrian-blue surfaces, ice-blue accent (2026-12-05).
             ThemeId::Terminal => Self {
                 bg:           Color32::from_rgb(0x04, 0x11, 0x1b),
                 card_bg:      Color32::from_rgb(0x0b, 0x1a, 0x25),
@@ -443,5 +444,12 @@ mod tests {
         labels.dedup();
         assert_eq!(labels.len(), 8);
         assert!(ThemeId::ALL.contains(&ThemeId::default()));
+    }
+
+    /// Terminal is the default by Sean's decision (2026-12-05), a recorded exception to the vault's
+    /// Cold Steel. Changing it changes what every new install and every Reset looks like.
+    #[test]
+    fn the_default_theme_is_terminal() {
+        assert!(ThemeId::default() == ThemeId::Terminal);
     }
 }

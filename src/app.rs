@@ -213,7 +213,7 @@ impl Default for CardVisibility {
             selected_gpu_index: 0,
             gpu_adapter: None,
             net_cap_mbps: 1000.0,
-            theme_id: ThemeId::ColdSteel,
+            theme_id: ThemeId::default(),
             ping_target: "1.1.1.1".into(),
             hud_mode: HudMode::Full,
             show_top_cpu: true,
