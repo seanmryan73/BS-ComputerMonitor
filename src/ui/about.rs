@@ -802,10 +802,16 @@ fn open_folder(dir: &Path) {
 fn about_tab(ui: &mut Ui, look: &Look) {
     fold(ui, look, "details", "DETAILS", true, |ui| {
         row(ui, look, "AUTHOR", "Sean Ryan");
-        row(ui, look, "CONTACT", "seanmryan@gmail.com");
+        row_link(
+            ui,
+            look,
+            "CONTACT",
+            "GitHub Issues",
+            "https://github.com/seanmryan73/BS-ComputerMonitor/issues",
+        );
         row(ui, look, "COMPANY", "BagPipes");
         ui.add_space(4.0);
-        row(ui, look, "RUNTIME", "Rust · egui 0.29 · eframe 0.29");
+        row(ui, look, "RUNTIME", "Rust · egui 0.34 · eframe 0.34");
         row(ui, look, "PLATFORM", "Windows · x86_64");
         ui.add_space(4.0);
         row_link(ui, look, "DONATE", "Support on Ko-fi", "https://ko-fi.com/bagofpipes");
