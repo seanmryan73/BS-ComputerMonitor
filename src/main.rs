@@ -10,6 +10,7 @@ mod icon_art;
 mod logging;
 mod models;
 mod ping_collector;
+mod procinfo;
 mod theme;
 #[cfg(windows)]
 mod tray;

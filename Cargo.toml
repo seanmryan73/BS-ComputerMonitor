@@ -1,6 +1,6 @@
 [package]
 name = "bc-computer-monitor"
-version = "2026.1205.3"   # YYYY.MMDD.N (vault Author-Version-Standards § Software)
+version = "2026.1207.0"   # YYYY.MMDD.N (vault Author-Version-Standards § Software)
 publish = false   # private app; lets cargo-deny skip its own licence field
 edition = "2021"
 rust-version = "1.96"
@@ -54,6 +54,7 @@ windows = { version = "0.57", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_NetworkManagement_IpHelper",
+    "Wdk_System_SystemInformation",   # process list without opening any process (procinfo.rs)
 ] }
 
 [build-dependencies]

@@ -19,6 +19,7 @@ Only run it if you trust this source. You can also read the code and build it yo
 - **Administrator rights:** GPU utilization, temperatures and FPS counting need elevated access.
 - **Network:** it sends an ICMP ping to the configured target every 5 seconds while it runs, even if the PING card is hidden. The default target is `1.1.1.1` (Cloudflare), and you can change it in Settings.
 - **Foreground window:** FPS counting uses Windows event tracing and Windows Graphics Capture. Captured frames are counted and discarded, not saved. The window title is read so the FPS card can show it.
+- **Other programs:** the TOP CPU / TOP MEM cards and the FPS card's program name come from the process list Windows keeps (names, CPU time, memory). The app never opens another program or reads its memory, so it doesn't touch a game or its anti-cheat.
 - **Local files:** settings are in `%APPDATA%\BSComputerMonitor`, logs are in `%LOCALAPPDATA%\BSComputerMonitor\logs`.
 
 ## Features
@@ -28,12 +29,12 @@ Only run it if you trust this source. You can also read the code and build it yo
 | CPU | Usage %, live clock speed (GHz, as Task Manager shows it), core count, sparkline, session peak |
 | Memory | Usage %, used / total, sparkline, session peak |
 | FPS | Foreground game/app frame rate, frame time (ms), 1% low (when run as Administrator), window title on hover (toggleable) |
-| GPU | Utilization %, VRAM used / total, sparkline, session peak (toggleable) |
+| GPU | Utilization % (the busiest engine, as Task Manager shows it), VRAM used / total, sparkline, session peak (toggleable) |
 | Network | RX / TX speeds, bandwidth fill bar vs configurable cap, sparkline (toggleable) |
 | Disk | Windows drive (C:) usage %, free space, every drive on hover, sparkline, session peak (toggleable) |
 | Temp | CPU & GPU °C, sparkline, session peak (toggleable) |
 | Ping | Latency to a configurable target (toggleable) |
-| Top CPU / Top Mem | Heaviest processes by CPU and memory (toggleable, off by default) |
+| Top CPU / Top Mem | Heaviest processes by CPU and memory (toggleable; on for a new install, off after an upgrade) |
 
 Each card shows a gradient fill bar, a ghost sparkline trend, and a white session-peak tick.  
 Warn/crit thresholds trigger animated pulsing glow rings.

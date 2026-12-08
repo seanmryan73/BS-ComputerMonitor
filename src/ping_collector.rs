@@ -125,9 +125,14 @@ fn run_loop(
 unsafe fn ping_icmp(handle: windows::Win32::Foundation::HANDLE, target_ip: u32) -> Option<u32> {
     use windows::Win32::NetworkManagement::IpHelper::{IcmpSendEcho, ICMP_ECHO_REPLY};
 
+    /// The reply is read as an `ICMP_ECHO_REPLY`, which holds a pointer, so the buffer must be
+    /// aligned for it; a plain `[u8; 256]` is not (undefined behaviour before 2026-12-07).
+    #[repr(C, align(8))]
+    struct ReplyBuf([u8; 256]);
+
     let request = [0u8; 32];
     // Buffer must hold at least sizeof(ICMP_ECHO_REPLY) + request size + 8.
-    let mut buf = [0u8; 256];
+    let mut buf = ReplyBuf([0u8; 256]);
 
     let count = IcmpSendEcho(
         handle,
@@ -135,8 +140,8 @@ unsafe fn ping_icmp(handle: windows::Win32::Foundation::HANDLE, target_ip: u32) 
         request.as_ptr() as *const _,
         request.len() as u16,
         None,
-        buf.as_mut_ptr() as *mut _,
-        buf.len() as u32,
+        buf.0.as_mut_ptr() as *mut _,
+        buf.0.len() as u32,
         TIMEOUT_MS,
     );
 
@@ -144,7 +149,7 @@ unsafe fn ping_icmp(handle: windows::Win32::Foundation::HANDLE, target_ip: u32) 
         return None;
     }
 
-    let reply = &*(buf.as_ptr() as *const ICMP_ECHO_REPLY);
+    let reply = &*(buf.0.as_ptr() as *const ICMP_ECHO_REPLY);
     // Status 0 = IP_SUCCESS
     if reply.Status != 0 {
         return None;

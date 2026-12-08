@@ -14,11 +14,10 @@ use std::{
 };
 
 use sysinfo::{
-    Components, CpuRefreshKind, DiskRefreshKind, Disks, MemoryRefreshKind, Networks, ProcessRefreshKind,
-    ProcessesToUpdate, RefreshKind, System,
+    Components, CpuRefreshKind, DiskRefreshKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System,
 };
 
-use crate::{app::CardVisibility, models::*};
+use crate::{app::CardVisibility, models::*, procinfo};
 use std::sync::Mutex;
 
 pub const INTERVAL: Duration = Duration::from_secs(2);
@@ -51,15 +50,24 @@ fn run(snapshot: Arc<RwLock<SystemSnapshot>>, card_vis: Arc<Mutex<CardVisibility
     #[cfg(windows)]
     let mut gpu_col = gpu_win::GpuCollector::new();
 
-    // Let sysinfo warm up before computing first CPU delta.
-    sys.refresh_all();
+    // Processes come from procinfo, which opens none of them. Never sysinfo's process refresh
+    // (`refresh_all` included): it opens every process, games too, with PROCESS_VM_READ.
+    let mut procs = procinfo::CpuSampler::default();
+    let wants_procs = |v: &Mutex<CardVisibility>| v.lock().map(|g| g.show_top_cpu || g.show_top_mem).unwrap_or(false);
+
+    // Let sysinfo warm up before computing first CPU delta; the process list too, when it's shown.
+    sys.refresh_cpu_all();
+    sys.refresh_memory();
+    if wants_procs(&card_vis) {
+        if let Some(rows) = procinfo::list() {
+            procs.sample(rows, Instant::now());
+        }
+    }
     thread::sleep(Duration::from_millis(700));
 
     let mut prev_tick = Instant::now();
     let mut last_heartbeat = Instant::now();
     let mut ticks: u64 = 0;
-    // refresh_all above sampled processes, so the first tick's CPU figures are good.
-    let mut procs_were_on = true;
 
     loop {
         ticks += 1;
@@ -73,7 +81,9 @@ fn run(snapshot: Arc<RwLock<SystemSnapshot>>, card_vis: Arc<Mutex<CardVisibility
         // cover the whole gap, so the rates from this tick are discarded instead
         // of spiking the history and session peak.
         let raw_secs = tick.duration_since(prev_tick).as_secs_f64();
-        let discard_rates = raw_secs > INTERVAL.as_secs_f64() * 2.0;
+        // The first tick's byte counts also cover the warm-up, which the clamped time below doesn't,
+        // so its rates read high and set the NET card's session peak: discard them too.
+        let discard_rates = ticks == 1 || raw_secs > INTERVAL.as_secs_f64() * 2.0;
         let actual_secs = raw_secs.clamp(0.5, 10.0);
         prev_tick = tick;
 
@@ -105,28 +115,24 @@ fn run(snapshot: Arc<RwLock<SystemSnapshot>>, card_vis: Arc<Mutex<CardVisibility
         let (gpu, acpi_cpu_temp, cpu_perf) = (GpuSnapshot::default(), None::<f32>, None::<f32>);
         let t_gpu = tick.elapsed();
 
-        // Enumerating every process costs a few ms, so only do it while a TOP card is on.
-        let want_procs = card_vis.lock().map(|g| g.show_top_cpu || g.show_top_mem).unwrap_or(false);
-        if want_procs {
-            sys.refresh_processes_specifics(
-                ProcessesToUpdate::All,
-                true,
-                ProcessRefreshKind::nothing().with_cpu().with_memory(),
-            );
-        }
-
         let mut new_snap = build(&sys, &disks, &networks, &components, gpu, acpi_cpu_temp, actual_secs, discard_rates);
         new_snap.cpu.live_mhz = cpu_perf.map(|p| live_mhz(new_snap.cpu.frequency_mhz, p));
-        if want_procs {
-            let (top_cpu, top_mem) = top_processes(&sys, new_snap.cpu.logical_cores, TOP_N);
-            // Just switched on: each process's CPU figure averages the whole time the cards
-            // were off, so leave TOP CPU empty ("waiting…") for this one tick. Memory is current.
-            if procs_were_on {
-                new_snap.top_cpu = top_cpu;
+
+        // Listing every process costs a few ms, so only do it while a TOP card is on.
+        if wants_procs(&card_vis) {
+            if let Some(rows) = procinfo::list() {
+                let (rows, cpu_valid) = procs.sample(rows, Instant::now());
+                let (top_cpu, top_mem) = top_processes(rows, new_snap.cpu.logical_cores, TOP_N);
+                // Just switched on, the CPU figures have nothing to compare with, so TOP CPU stays
+                // empty ("waiting…") for this one tick. Memory is current.
+                if cpu_valid {
+                    new_snap.top_cpu = top_cpu;
+                }
+                new_snap.top_mem = top_mem;
             }
-            new_snap.top_mem = top_mem;
+        } else {
+            procs.reset();
         }
-        procs_were_on = want_procs;
 
         if let Ok(mut guard) = snapshot.write() {
             *guard = new_snap;
@@ -267,12 +273,10 @@ fn build(
 /// Rows kept in each TOP list (the tooltip shows all of them).
 const TOP_N: usize = 5;
 
-/// Heaviest processes by CPU and by memory, grouped by executable name.
-fn top_processes(sys: &System, logical_cores: usize, n: usize) -> (Vec<ProcEntry>, Vec<ProcEntry>) {
-    let rows = sys.processes().iter().map(|(pid, p)| {
-        (pid.as_u32(), p.name().to_string_lossy().into_owned(), p.cpu_usage(), p.memory())
-    });
-    let mut groups = group_processes(rows, logical_cores);
+/// Heaviest processes by CPU and by memory, grouped by executable name, from
+/// `(pid, name, percent of one core, working set)` rows.
+fn top_processes(rows: Vec<(u32, String, f32, u64)>, logical_cores: usize, n: usize) -> (Vec<ProcEntry>, Vec<ProcEntry>) {
+    let mut groups = group_processes(rows.into_iter(), logical_cores);
 
     groups.sort_by_key(|e| std::cmp::Reverse(e.mem_bytes));
     let top_mem = groups.iter().take(n).cloned().collect();
@@ -282,7 +286,7 @@ fn top_processes(sys: &System, logical_cores: usize, n: usize) -> (Vec<ProcEntry
 }
 
 /// Sums `(pid, name, cpu_per_core_pct, mem_bytes)` rows per name, dropping a
-/// trailing `.exe` and the idle process (pid 0). sysinfo reports CPU per core,
+/// trailing `.exe` and the idle process (pid 0). CPU arrives per core,
 /// so a busy process can read 800 % on 8 cores; dividing by the core count gives
 /// Task Manager's share of the whole machine.
 fn group_processes(
@@ -295,16 +299,42 @@ fn group_processes(
         if pid == 0 {
             continue;
         }
-        let name = match name.len().checked_sub(4) {
-            Some(i) if name.is_char_boundary(i) && name[i..].eq_ignore_ascii_case(".exe") => name[..i].to_owned(),
-            _ => name,
-        };
+        let name = procinfo::strip_exe(name);
         let e = by_name.entry(name.clone()).or_insert_with(|| ProcEntry { name, ..Default::default() });
         e.count += 1;
         e.cpu_pct += cpu / cores;
         e.mem_bytes += mem;
     }
     by_name.into_values().collect()
+}
+
+/// GPU utilisation as Task Manager shows it: each engine's load summed over the processes using
+/// it, then the busiest engine. PDH lists one `GPU Engine` instance per process and engine, named
+/// `pid_…_luid_0x…_0x…_phys_0_eng_0_engtype_3D`. Until 2026-12-07 this added up every 3D
+/// instance and never matched NVIDIA's `Compute_0`, so it could disagree with Task Manager.
+///
+/// `luid` limits it to the chosen adapter when any instance carries that LUID; when none does
+/// (GPU Engine names may carry the display adapter's LUID instead of DXGI's), every adapter counts
+/// rather than reading 0%.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn busiest_engine(values: &[(String, f64)], luid: Option<&str>) -> Option<f32> {
+    if values.is_empty() {
+        return None;
+    }
+    let lower: Vec<(String, f64)> = values.iter().map(|(n, v)| (n.to_ascii_lowercase(), *v)).collect();
+    let luid = luid.filter(|l| lower.iter().any(|(n, _)| n.contains(l)));
+    let mut engines: std::collections::HashMap<&str, f64> = std::collections::HashMap::new();
+    for (name, val) in &lower {
+        if luid.is_some_and(|l| !name.contains(l)) {
+            continue;
+        }
+        // The engine is everything from `luid_` to `_engtype_`; the pid prefix is dropped.
+        let from = name.find("luid_").unwrap_or(0);
+        let to = name.find("_engtype_").unwrap_or(name.len()).max(from);
+        *engines.entry(&name[from..to]).or_default() += val.max(0.0);
+    }
+    let busiest = engines.into_values().fold(0.0_f64, f64::max);
+    Some(busiest.min(100.0) as f32)
 }
 
 #[cfg(test)]
@@ -336,6 +366,25 @@ mod tests {
         assert_eq!(live_mhz(2500, 100.0), 2500);
         assert_eq!(live_mhz(2500, 184.0), 4600, "boost");
         assert_eq!(live_mhz(2500, 40.0), 1000, "power saving");
+    }
+
+    #[test]
+    fn gpu_load_is_the_busiest_engine_summed_over_processes() {
+        let v = |n: &str, x: f64| (n.to_owned(), x);
+        let a = "luid_0x00000000_0x0000d1b5";
+        let rows = [
+            v(&format!("pid_100_{a}_phys_0_eng_0_engtype_3D"), 30.0),
+            v(&format!("pid_200_{a}_phys_0_eng_0_engtype_3D"), 25.0),
+            v(&format!("pid_100_{a}_phys_0_eng_5_engtype_Compute_0"), 40.0),
+            v(&format!("pid_300_{a}_phys_0_eng_3_engtype_VideoDecode"), 10.0),
+            v("pid_100_luid_0x00000000_0x0000aaaa_phys_0_eng_0_engtype_3D", 90.0),
+        ];
+        assert_eq!(busiest_engine(&rows, Some(a)), Some(55.0), "3D 30+25 beats Compute 40; other adapter ignored");
+        assert_eq!(busiest_engine(&rows, Some("luid_0xffffffff_0x0")), Some(90.0), "unknown LUID: all adapters");
+        assert_eq!(busiest_engine(&rows, None), Some(90.0));
+        assert_eq!(busiest_engine(&[], None), None);
+        let pegged = [v(&format!("pid_1_{a}_phys_0_eng_0_engtype_3D"), 80.0), v(&format!("pid_2_{a}_phys_0_eng_0_engtype_3D"), 70.0)];
+        assert_eq!(busiest_engine(&pegged, None), Some(100.0));
     }
 
     #[test]
@@ -574,46 +623,7 @@ mod gpu_win {
     fn pdh_read_util(pdh: &PdhGpuState, luid: Option<&str>) -> Option<f32> {
         if pdh.util_counter == 0 { return None; }
         let values = pdh_counter_doubles(pdh.util_counter)?;
-        if values.is_empty() { return None; }
-
-        // WDDM instance names: pid_…_luid_…_phys_0_eng_0_engtype_3D
-        // Parse the engtype_ suffix for precise matching instead of substring search.
-        // Sum engtype_3D + engtype_Compute (Blackwell/RTX 50-series may use Compute).
-        // Fall back to excluding known decode/copy engines if neither class is found.
-        fn engtype(name: &str) -> &str {
-            name.rfind("engtype_").map(|i| &name[i + 8..]).unwrap_or("")
-        }
-        const DECODE: &[&str] = &["videodecode", "videoprocessing", "videoencode", "copy"];
-
-        // Restrict to the selected adapter's engines when its LUID matches any
-        // instance. GPU Engine names may carry the display-adapter LUID rather
-        // than DXGI's physical LUID, so when nothing matches use all instances
-        // (the pre-filter behavior) instead of reporting 0%.
-        let use_filter = luid.is_some_and(|l| {
-            values.iter().any(|(n, _)| n.to_ascii_lowercase().contains(l))
-        });
-
-        let mut sum_compute    = 0.0f64;
-        let mut found_compute  = false;
-        let mut sum_non_decode = 0.0f64;
-        for (name, val) in &values {
-            if use_filter {
-                if let Some(l) = luid {
-                    if !name.to_ascii_lowercase().contains(l) { continue; }
-                }
-            }
-            let v  = val.max(0.0);
-            let et = engtype(name).to_ascii_lowercase();
-            if et == "3d" || et == "compute" {
-                sum_compute   += v;
-                found_compute  = true;
-            }
-            if !DECODE.contains(&et.as_str()) {
-                sum_non_decode += v;
-            }
-        }
-        let raw = if found_compute { sum_compute } else { sum_non_decode };
-        Some(raw.min(100.0) as f32)
+        super::busiest_engine(&values, luid)
     }
 
     fn pdh_read_vram_used(pdh: &PdhGpuState, luid: Option<&str>) -> u64 {

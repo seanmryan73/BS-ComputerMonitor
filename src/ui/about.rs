@@ -636,15 +636,38 @@ fn network(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>) {
     ui.label(mono("PING TARGET", look.body, 11.0));
     ui.label(mono("Hostname or IP to ping (e.g. 8.8.8.8, router)", look.hint, 10.5));
     ui.add_space(4.0);
-    let prev = vis.ping_target.clone();
+    // The box edits a draft, so the ping thread (which follows `ping_target`) doesn't ping "8",
+    // "8." and so on while it is typed. Before 2026-12-07 it edited the setting itself, and the
+    // save compared it with itself, so finishing an edit never saved it.
+    let draft_id = Id::new("ping_target_draft");
+    let mut draft = ui
+        .ctx()
+        .data(|d| d.get_temp::<String>(draft_id))
+        .unwrap_or_else(|| vis.ping_target.clone());
     let resp = ui.add(
-        egui::TextEdit::singleline(&mut vis.ping_target)
+        egui::TextEdit::singleline(&mut draft)
             .font(egui::TextStyle::Monospace)
             .desired_width(ui.available_width()),
     );
-    if resp.lost_focus() && vis.ping_target != prev {
-        vis.save();
+    if resp.has_focus() {
+        ui.ctx().data_mut(|d| d.insert_temp(draft_id, draft));
+    } else {
+        // Not being edited: the next frame shows the saved value, a reset's included.
+        ui.ctx().data_mut(|d| d.remove::<String>(draft_id));
+        if resp.lost_focus() {
+            if let Some(target) = committed_ping_target(&vis.ping_target, &draft) {
+                vis.ping_target = target;
+                vis.save();
+            }
+        }
     }
+}
+
+/// The ping target to save when an edit ends, or `None` to keep `saved`: an empty box puts
+/// the saved target back.
+fn committed_ping_target(saved: &str, typed: &str) -> Option<String> {
+    let typed = typed.trim();
+    (!typed.is_empty() && typed != saved).then(|| typed.to_owned())
 }
 
 // ── HELP tab ──────────────────────────────────────────────────────────────────
@@ -961,5 +984,18 @@ mod look_tests {
             }
         }
         assert!(failures.is_empty(), "contrast failures:\n{}", failures.join("\n"));
+    }
+}
+
+#[cfg(test)]
+mod ping_target_tests {
+    use super::committed_ping_target;
+
+    #[test]
+    fn a_finished_edit_saves_only_a_real_change() {
+        assert_eq!(committed_ping_target("1.1.1.1", "8.8.8.8"), Some("8.8.8.8".into()));
+        assert_eq!(committed_ping_target("1.1.1.1", "  router.lan "), Some("router.lan".into()));
+        assert_eq!(committed_ping_target("1.1.1.1", "1.1.1.1"), None, "unchanged");
+        assert_eq!(committed_ping_target("1.1.1.1", "   "), None, "empty puts the saved target back");
     }
 }

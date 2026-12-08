@@ -46,9 +46,95 @@ fn one_percent_low(frame_ms: &[f32]) -> Option<f32> {
     (mean > 0.0).then(|| 1000.0 / mean)
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+/// One event source's frames for one process.
+struct FrameSource {
+    total: u64,
+    last_total: u64,
+    /// The previous frame's ETW timestamp (100 ns units); 0 before the first.
+    last_ts: i64,
+    /// The last [`FRAME_WINDOW`] frame times in ms, from the events' own timestamps: real-time
+    /// ETW delivers events in batches, so the callback's clock can't time a frame. Allocated once,
+    /// when the process is first seen, so the callback never grows it.
+    frame_ms: std::collections::VecDeque<f32>,
+}
+
+impl FrameSource {
+    fn new() -> Self {
+        Self { total: 0, last_total: 0, last_ts: 0, frame_ms: std::collections::VecDeque::with_capacity(FRAME_WINDOW) }
+    }
+
+    fn record(&mut self, ts: i64) {
+        self.total += 1;
+        if self.last_ts > 0 {
+            let ms = (ts - self.last_ts) as f32 / 10_000.0;
+            // A gap of a second or more is a pause, not a frame.
+            if ms > 0.0 && ms < 1000.0 {
+                if self.frame_ms.len() == FRAME_WINDOW {
+                    self.frame_ms.pop_front();
+                }
+                self.frame_ms.push_back(ms);
+            }
+        }
+        self.last_ts = ts;
+    }
+}
+
+/// A process's frames, kept per source so a frame is counted once. A DXGI game raises DXGI's
+/// `Present_Stop` for every frame and, in fullscreen or independent flip, a DxgKrnl flip too:
+/// adding both (as before 2026-12-07) could double its FPS and halve its frame times. DXGI wins
+/// whenever the process sends it; DxgKrnl counts the rest (Vulkan, OpenGL, DX9).
+#[cfg_attr(not(windows), allow(dead_code))]
+struct Presenter {
+    dxgi: FrameSource,
+    krnl: FrameSource,
+}
+
+impl Presenter {
+    fn new() -> Self {
+        Self { dxgi: FrameSource::new(), krnl: FrameSource::new() }
+    }
+
+    fn record(&mut self, from_dxgi: bool, ts: i64) {
+        if from_dxgi { self.dxgi.record(ts) } else { self.krnl.record(ts) }
+    }
+
+    fn counted(&self) -> &FrameSource {
+        if self.dxgi.total > 0 { &self.dxgi } else { &self.krnl }
+    }
+
+    /// Frames counted since the last call.
+    fn take_delta(&mut self) -> u64 {
+        let c = self.counted();
+        let delta = c.total.saturating_sub(c.last_total);
+        self.dxgi.last_total = self.dxgi.total;
+        self.krnl.last_total = self.krnl.total;
+        delta
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_seen_by_both_sources_counts_once() {
+        let mut p = Presenter::new();
+        for i in 1..=10_i64 {
+            let ts = i * 100_000; // 10 ms apart
+            p.record(true, ts);
+            p.record(false, ts + 500);
+        }
+        assert_eq!(p.take_delta(), 10, "DXGI only, not 20");
+        assert!(p.counted().frame_ms.iter().all(|&ms| (ms - 10.0).abs() < 0.01));
+        assert_eq!(p.take_delta(), 0);
+
+        let mut vulkan = Presenter::new();
+        for i in 1..=5_i64 {
+            vulkan.record(false, i * 100_000);
+        }
+        assert_eq!(vulkan.take_delta(), 5, "no DXGI events: DxgKrnl counts");
+    }
 
     #[test]
     fn one_percent_low_is_the_rate_of_the_slowest_frames() {
@@ -87,17 +173,11 @@ mod inner {
     use windows::{
         core::{GUID, PCWSTR, PWSTR},
         Win32::{
-            Foundation::{CloseHandle, WIN32_ERROR},
-            System::{
-                Diagnostics::Etw::{
-                    CloseTrace, ControlTraceW, EnableTraceEx2, OpenTraceW, ProcessTrace,
-                    StartTraceW, CONTROLTRACE_HANDLE, EVENT_RECORD, EVENT_TRACE_CONTROL,
-                    EVENT_TRACE_LOGFILEW, EVENT_TRACE_PROPERTIES, PROCESSTRACE_HANDLE,
-                },
-                Threading::{
-                    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-                    PROCESS_QUERY_LIMITED_INFORMATION,
-                },
+            Foundation::WIN32_ERROR,
+            System::Diagnostics::Etw::{
+                CloseTrace, ControlTraceW, EnableTraceEx2, OpenTraceW, ProcessTrace,
+                StartTraceW, CONTROLTRACE_HANDLE, EVENT_RECORD, EVENT_TRACE_CONTROL,
+                EVENT_TRACE_LOGFILEW, EVENT_TRACE_PROPERTIES, PROCESSTRACE_HANDLE,
             },
         },
     };
@@ -129,17 +209,11 @@ mod inner {
     // ── Present tracking ──────────────────────────────────────────────────────
 
     struct PresentEntry {
+        /// Filled in by the publishing loop, never in the callback; empty until then.
         name: String,
-        total: u64,
-        last_total: u64,
+        frames: super::Presenter,
         last_sample: Instant,
         last_present: Instant,
-        /// The previous present's ETW timestamp (100 ns units); 0 before the first.
-        last_ts: i64,
-        /// The last [`super::FRAME_WINDOW`] frame times in ms, from the events' own timestamps:
-        /// real-time ETW delivers events in batches, so the callback's clock can't time a frame.
-        /// Allocated once at insert, so the callback never grows it.
-        frame_ms: std::collections::VecDeque<f32>,
     }
 
     struct EtwState {
@@ -166,10 +240,10 @@ mod inner {
         let opcode = r.EventHeader.EventDescriptor.Opcode;
         let task   = r.EventHeader.EventDescriptor.Task;
 
-        // Two event sources, one count per presented frame:
-        // 1. DXGI Present_Stop (task 9, opcode 2) — DWM-composited games.
-        // 2. DxgKrnl Flip_Stop / FlipMPO_Stop (opcode 2) — Independent Flip / MPO / RTX games
-        //    (DXGI Present_Stop does NOT fire for these; DxgKrnl flip Stop does).
+        // Two event sources; Presenter counts each frame once:
+        // 1. DXGI Present_Stop (task 9, opcode 2): every Present() of a DXGI game.
+        // 2. DxgKrnl Flip_Stop / FlipMPO_Stop (opcode 2): flips, the only events a non-DXGI
+        //    game (Vulkan, OpenGL, DX9) raises. Counted only for a process that sends no DXGI.
         let is_present = if r.EventHeader.ProviderId == DXGI_GUID {
             opcode == 2 && task == 9
         } else if r.EventHeader.ProviderId == DXGKRNL_GUID {
@@ -187,59 +261,32 @@ mod inner {
             return;
         }
         let now = Instant::now();
-        let ts = r.EventHeader.TimeStamp;
+        let from_dxgi = r.EventHeader.ProviderId == DXGI_GUID;
         let mut map = state.presents.lock();
-        map.entry(pid)
-            .and_modify(|e| {
-                e.total += 1;
-                e.last_present = now;
-                if e.last_ts > 0 {
-                    let ms = (ts - e.last_ts) as f32 / 10_000.0;
-                    // A gap of a second or more is a pause, not a frame.
-                    if ms > 0.0 && ms < 1000.0 {
-                        if e.frame_ms.len() == super::FRAME_WINDOW {
-                            e.frame_ms.pop_front();
-                        }
-                        e.frame_ms.push_back(ms);
-                    }
-                }
-                e.last_ts = ts;
-            })
-            .or_insert_with(|| PresentEntry {
-                name: proc_name(pid),
-                total: 1,
-                last_total: 0,
-                last_sample: now,
-                last_present: now,
-                last_ts: ts,
-                frame_ms: std::collections::VecDeque::with_capacity(super::FRAME_WINDOW),
-            });
+        // No process is opened here: the name comes later from the process list, which opens none.
+        let e = map.entry(pid).or_insert_with(|| PresentEntry {
+            name: String::new(),
+            frames: super::Presenter::new(),
+            last_sample: now,
+            last_present: now,
+        });
+        e.last_present = now;
+        e.frames.record(from_dxgi, r.EventHeader.TimeStamp);
     }
 
-    fn proc_name(pid: u32) -> String {
-        unsafe {
-            let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-                return pid.to_string();
-            };
-            let mut buf = vec![0u16; 260];
-            let mut size = buf.len() as u32;
-            let ok = QueryFullProcessImageNameW(
-                handle,
-                PROCESS_NAME_WIN32,
-                PWSTR(buf.as_mut_ptr()),
-                &mut size,
-            )
-            .is_ok();
-            let _ = CloseHandle(handle);
-            if !ok || size == 0 {
-                return pid.to_string();
+    /// Names presenters seen since the last call, outside the callback and the lock.
+    fn name_new_presenters(state: &EtwState) {
+        let unnamed: Vec<u32> =
+            state.presents.lock().iter().filter(|(_, e)| e.name.is_empty()).map(|(&pid, _)| pid).collect();
+        if unnamed.is_empty() {
+            return;
+        }
+        let names = crate::procinfo::names().unwrap_or_default();
+        let mut map = state.presents.lock();
+        for pid in unnamed {
+            if let Some(e) = map.get_mut(&pid) {
+                e.name = names.get(&pid).cloned().unwrap_or_else(|| pid.to_string());
             }
-            let path = String::from_utf16_lossy(&buf[..size as usize]);
-            std::path::Path::new(&path)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(&path)
-                .to_string()
         }
     }
 
@@ -376,6 +423,7 @@ mod inner {
             thread::sleep(Duration::from_secs(1));
             let events = state.events.swap(0, std::sync::atomic::Ordering::Relaxed);
             log::debug!("etw: {events} events/s");
+            name_new_presenters(&state);
             let now = Instant::now();
             let fg_pid = foreground_pid(unsafe { GetForegroundWindow() })
                 .filter(|&pid| pid != state.own_pid);
@@ -395,9 +443,8 @@ mod inner {
                     if elapsed < 0.1 {
                         continue;
                     }
-                    let delta = entry.total.saturating_sub(entry.last_total);
+                    let delta = entry.frames.take_delta();
                     let fps = (delta as f32 / elapsed).min(9999.0);
-                    entry.last_total = entry.total;
                     entry.last_sample = now;
 
                     if Some(pid) == fg_pid {
@@ -423,7 +470,7 @@ mod inner {
                 };
                 // Copied out so the percentile work happens after the lock is released.
                 let frames: Vec<f32> =
-                    map.get(&pid).map(|e| e.frame_ms.iter().copied().collect()).unwrap_or_default();
+                    map.get(&pid).map(|e| e.frames.counted().frame_ms.iter().copied().collect()).unwrap_or_default();
                 (fps, name, frames)
             };
             let low = if top_fps > 1.0 { super::one_percent_low(&frames) } else { None };
