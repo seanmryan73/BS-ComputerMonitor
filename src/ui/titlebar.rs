@@ -95,7 +95,7 @@ pub fn show(
 /// Icon-only buttons are painted, so a screen reader needs their name given
 /// (vault Egui-UI-Standards § Accessibility).
 fn named(resp: &Response, name: &str) {
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
 }
 
 /// Three, two or one bars: how much each card draws in the current mode.

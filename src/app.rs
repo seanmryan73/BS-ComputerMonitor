@@ -162,7 +162,7 @@ pub const MIN_FRAME: std::time::Duration = std::time::Duration::from_micros(16_6
 /// busy, so the main window's timed repaint never fired and the cards froze for 7 s (measured
 /// 2026-10-28). Unpaced, hovering Settings costs ~1/3 of a core while the mouse moves.
 pub fn pace_frame(ctx: &Context) {
-    let id = egui::Id::new("frame_pacer").with(ctx.viewport_id());
+    let id = egui::Id::unique("frame_pacer").with(ctx.viewport_id());
     if let Some(last) = ctx.data(|d| d.get_temp::<std::time::Instant>(id)) {
         let since = last.elapsed();
         if since < MIN_FRAME {

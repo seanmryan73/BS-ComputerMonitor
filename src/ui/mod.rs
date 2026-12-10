@@ -32,7 +32,7 @@ pub fn draw(
     Panel::top("titlebar")
         .exact_size(36.0)
         .frame(Frame::NONE.fill(tb_bg))
-        .show_inside(ui, |ui| {
+        .show(ui, |ui| {
             titlebar::show(ui, ctx, &app.theme, show_about, Arc::clone(&app.card_vis));
         });
 
@@ -49,7 +49,7 @@ pub fn draw(
     let vis = app.card_vis.lock().map(|g| g.clone()).unwrap_or_default();
     CentralPanel::default()
         .frame(Frame::NONE.fill(bg).inner_margin(egui::Margin::same(12)))
-        .show_inside(ui, |ui| {
+        .show(ui, |ui| {
             cards::show_grid(app, ui, snap, fps, ping, &vis);
         });
 
@@ -67,7 +67,7 @@ pub fn draw(
 }
 
 fn scanline_overlay(ctx: &Context) {
-    Area::new(Id::new("scanlines"))
+    Area::new(Id::unique("scanlines"))
         .fixed_pos(egui::pos2(0.0, 0.0))
         .order(Order::Foreground)
         .interactable(false)
@@ -152,7 +152,7 @@ fn resize_handles(ctx: &Context, theme: &crate::theme::Theme) {
         if rect.width() <= 0.0 || rect.height() <= 0.0 { continue; }
         let grip = dir == ResizeDirection::SouthEast;
 
-        Area::new(Id::new(*id_str))
+        Area::new(Id::unique(*id_str))
             .fixed_pos(rect.min)
             .order(Order::Foreground)
             .interactable(true)
