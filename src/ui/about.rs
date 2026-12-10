@@ -100,7 +100,7 @@ pub fn show(
     is_elevated: bool,
     gpu_names: Vec<GpuAdapter>,
 ) {
-    let close_id = Id::new(CLOSE_ID);
+    let close_id = Id::unique(CLOSE_ID);
     if ctx.data(|d| d.get_temp::<bool>(close_id).unwrap_or(false)) {
         *open = false;
         ctx.data_mut(|d| d.remove::<bool>(close_id));
@@ -113,7 +113,7 @@ pub fn show(
     // `initial_pos` is only set on the frame the window opens: a fresh open never starts
     // half-way through a reset confirmation.
     if initial_pos.is_some() {
-        ctx.data_mut(|d| d.remove::<bool>(Id::new(RESET_CONFIRM_ID)));
+        ctx.data_mut(|d| d.remove::<bool>(Id::unique(RESET_CONFIRM_ID)));
     }
 
     let look = Look::new(*theme);
@@ -134,11 +134,11 @@ pub fn show(
         move |ui, _class| {
             let ctx = &ui.ctx().clone();
             if ctx.input(|i| i.viewport().close_requested()) {
-                ctx.data_mut(|d| d.insert_temp(Id::new(CLOSE_ID), true));
+                ctx.data_mut(|d| d.insert_temp(Id::unique(CLOSE_ID), true));
             }
 
             let t = look.t;
-            let tab_id = Id::new(TAB_ID);
+            let tab_id = Id::unique(TAB_ID);
             let mut tab = ctx.data(|d| d.get_temp::<Tab>(tab_id)).unwrap_or(Tab::Settings);
 
             egui::Panel::top("about_header")
@@ -149,7 +149,7 @@ pub fn show(
                     top: 16,
                     bottom: 0,
                 }))
-                .show_inside(ui, |ui| {
+                .show(ui, |ui| {
                     header(ui, &look, is_elevated);
                     ui.add_space(12.0);
                     tab_strip(ui, &look, &mut tab);
@@ -159,11 +159,11 @@ pub fn show(
             egui::Panel::bottom("about_buttons")
                 .show_separator_line(false)
                 .frame(Frame::NONE.fill(t.bg).inner_margin(Margin::symmetric(18, 12)))
-                .show_inside(ui, |ui| button_row(ui, &look, &card_vis));
+                .show(ui, |ui| button_row(ui, &look, &card_vis));
 
             egui::CentralPanel::default()
                 .frame(Frame::NONE.fill(t.bg).inner_margin(Margin::symmetric(18, 0)))
-                .show_inside(ui, |ui| {
+                .show(ui, |ui| {
                     // Scoped to this panel — ctx.set_visuals would leak into the
                     // main window's shared Context and linger after close.
                     ui.style_mut().visuals.selection.bg_fill = t.accent;
@@ -224,7 +224,7 @@ fn tab_strip(ui: &mut Ui, look: &Look, tab: &mut Tab) {
     for (i, &this) in Tab::ALL.iter().enumerate() {
         let rect = Rect::from_min_size(strip.min + Vec2::new(i as f32 * tab_w, 0.0), Vec2::new(tab_w, height));
         let resp = ui
-            .interact(rect, ui.id().with(("about_tab", i)), Sense::click())
+            .interact(rect, ui.scope_id().with(("about_tab", i)), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
         if resp.clicked() {
             *tab = this;
@@ -275,7 +275,7 @@ fn tab_strip(ui: &mut Ui, look: &Look, tab: &mut Tab) {
 
 fn button_row(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>) {
     let t = look.t;
-    let confirm_id = Id::new(RESET_CONFIRM_ID);
+    let confirm_id = Id::unique(RESET_CONFIRM_ID);
     let confirming = ui.ctx().data(|d| d.get_temp::<bool>(confirm_id)).unwrap_or(false);
     let gap = 10.0;
 
@@ -340,7 +340,7 @@ fn button_row(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>) {
                 .stroke(Stroke::new(1.0, tint(t.accent, 200)))
                 .min_size(size);
             if ui.add(close).clicked() {
-                ui.ctx().data_mut(|d| d.insert_temp(Id::new(CLOSE_ID), true));
+                ui.ctx().data_mut(|d| d.insert_temp(Id::unique(CLOSE_ID), true));
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
@@ -523,7 +523,7 @@ fn hud_mode_picker(ui: &mut Ui, look: &Look, current: HudMode) -> Option<HudMode
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
             let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
             resp.widget_info(|| {
-                egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, mode == current, mode.label())
+                egui::WidgetInfo::selected(egui::Role::RadioButton, true, mode == current, mode.label())
             });
             let selected = mode == current;
             let (fill, outline, text) = if selected {
@@ -639,7 +639,7 @@ fn network(ui: &mut Ui, look: &Look, card_vis: &Mutex<CardVisibility>) {
     // The box edits a draft, so the ping thread (which follows `ping_target`) doesn't ping "8",
     // "8." and so on while it is typed. Before 2026-12-07 it edited the setting itself, and the
     // save compared it with itself, so finishing an edit never saved it.
-    let draft_id = Id::new("ping_target_draft");
+    let draft_id = Id::unique("ping_target_draft");
     let mut draft = ui
         .ctx()
         .data(|d| d.get_temp::<String>(draft_id))

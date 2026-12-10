@@ -70,7 +70,7 @@ pub fn show_grid(
             } else {
                 format!("{}\n1% low needs the app to run as Administrator", fps.window_title)
             };
-            ui.interact(rect, ui.id().with("fps_title"), Sense::hover()).on_hover_text(hint);
+            ui.interact(rect, ui.scope_id().with("fps_title"), Sense::hover()).on_hover_text(hint);
         }
     });
     draw_card_anim(ui, app, 1, |ui, app| {
@@ -120,7 +120,7 @@ pub fn show_grid(
                 egui::pos2(ui.max_rect().right(), ui.cursor().top()),
             );
             let theme = &app.theme;
-            ui.interact(rect, ui.id().with("disk_list"), Sense::hover())
+            ui.interact(rect, ui.scope_id().with("disk_list"), Sense::hover())
                 .on_hover_ui(|ui| disk_tooltip(ui, theme, snap));
         }
     });
@@ -177,12 +177,11 @@ where
         let avail_w = ui.available_width();
         let (clip_rect, _) = ui.allocate_exact_size(Vec2::new(avail_w, alloc_h), Sense::hover());
         let full_rect = Rect::from_min_size(clip_rect.min, Vec2::new(avail_w, stored_h));
-        #[allow(deprecated)]
-        let mut child = ui.child_ui_with_id_source(
-            full_rect,
-            Layout::top_down(Align::LEFT),
-            slot,
-            None,
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(full_rect)
+                .layout(Layout::top_down(Align::LEFT))
+                .id_salt(slot),
         );
         child.set_clip_rect(child.clip_rect().intersect(clip_rect));
         draw_fn(&mut child, app);
@@ -335,8 +334,8 @@ fn compact_row(ui: &mut Ui, theme: &crate::theme::Theme, st: Style, row: Row) {
             egui::pos2(ui.max_rect().right(), bot_y),
         );
         let spoken = spoken_label(label, val, sub_label);
-        ui.interact(card_rect, ui.id().with(("card_a11y", label)), Sense::hover())
-            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &spoken));
+        ui.interact(card_rect, ui.scope_id().with(("card_a11y", label)), Sense::hover())
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &spoken));
     }
 
     // Threshold pulse — animated glow rings in warn/crit state
@@ -513,7 +512,7 @@ fn top_row(ui: &mut Ui, app: &MonitorApp, snap: &SystemSnapshot, kind: TopKind, 
         egui::pos2(ui.max_rect().right(), ui.cursor().top()),
     );
     if list.is_empty() { return; }
-    ui.interact(rect, ui.id().with(label), Sense::hover())
+    ui.interact(rect, ui.scope_id().with(label), Sense::hover())
         .on_hover_ui(|ui| top_tooltip(ui, theme, kind, list));
 }
 

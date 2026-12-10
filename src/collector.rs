@@ -404,7 +404,7 @@ mod tests {
 #[cfg(windows)]
 mod gpu_win {
     use std::collections::HashMap;
-    use wmi::{COMLibrary, Variant, WMIConnection};
+    use wmi::{Variant, WMIConnection};
     use windows::Win32::System::Performance::{
         PdhAddCounterW, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
         PdhGetFormattedCounterArrayW, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE,
@@ -432,8 +432,37 @@ mod gpu_win {
         }
     }
 
+    /// Joins this (collector) thread to the multithreaded apartment and sets the
+    /// default COM security, as wmi 0.13's `COMLibrary::new()` did (wmi 0.18
+    /// dropped it). COM stays initialized for the thread's life.
+    fn com_init() -> windows::core::Result<()> {
+        use windows::Win32::Foundation::RPC_E_TOO_LATE;
+        use windows::Win32::System::Com::{
+            CoInitializeEx, CoInitializeSecurity, COINIT_MULTITHREADED, EOAC_NONE,
+            RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE,
+        };
+        // SAFETY: plain COM set-up calls with no pointers kept.
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            match CoInitializeSecurity(
+                None,
+                -1, // let COM choose.
+                None,
+                None,
+                RPC_C_AUTHN_LEVEL_DEFAULT,
+                RPC_C_IMP_LEVEL_IMPERSONATE,
+                None,
+                EOAC_NONE,
+                None,
+            ) {
+                // Security was already set for the process: fine.
+                Err(e) if e.code() != RPC_E_TOO_LATE => Err(e),
+                _ => Ok(()),
+            }
+        }
+    }
+
     pub struct GpuCollector {
-        com:           Option<COMLibrary>,
         conn:          Option<WMIConnection>,
         thermal_conn:  Option<WMIConnection>,
         lhm_conn:      Option<WMIConnection>,  // LibreHardwareMonitor WMI bridge (optional)
@@ -450,22 +479,21 @@ mod gpu_win {
     impl GpuCollector {
         pub fn new() -> Self {
             let mut col = Self {
-                com: None, conn: None, thermal_conn: None, lhm_conn: None,
+                conn: None, thermal_conn: None, lhm_conn: None,
                 cached_name: String::new(), pdh: None, logged_adapter: None,
                 adapter_descs: enumerate_dxgi_adapters(),
             };
-            if let Ok(com) = COMLibrary::new() {
-                if let Ok(conn) = WMIConnection::new(com) {
+            if com_init().is_ok() {
+                if let Ok(conn) = WMIConnection::new() {
                     col.conn = Some(conn);
                     col.refresh_gpu_name();
                 }
-                if let Ok(tc) = WMIConnection::with_namespace_path("ROOT\\WMI", com) {
+                if let Ok(tc) = WMIConnection::with_namespace_path("ROOT\\WMI") {
                     col.thermal_conn = Some(tc);
                 }
-                if let Ok(lhm) = WMIConnection::with_namespace_path("ROOT\\LibreHardwareMonitor", com) {
+                if let Ok(lhm) = WMIConnection::with_namespace_path("ROOT\\LibreHardwareMonitor") {
                     col.lhm_conn = Some(lhm);
                 }
-                col.com = Some(com);
             }
             col.pdh = init_pdh();
             col
