@@ -33,7 +33,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }   #
 wmi = "0.18"
 tray-icon = "0.19"
 # wmi 0.18 brings its own windows 0.62; only wmi's own types cross between them, so the two need not match.
-windows = { version = "0.57", features = [
+windows = { version = "0.62", features = [
     "Foundation",
     "Graphics_Capture",
     "Graphics_DirectX",
