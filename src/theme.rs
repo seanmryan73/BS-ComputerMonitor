@@ -11,13 +11,16 @@ pub enum ThemeId {
     CoralStorm,
     Shibui,
     Kasane,
+    /// The default, as in every BagPipes app (Sean, 2026-12-15; Terminal was until then).
+    #[default]
     ColdSteel,
     Jizo,
     HotSteel,
-    /// The default: Sean's recorded exception to the vault's Cold Steel (2026-12-05).
-    #[default]
     Terminal,
     Washi,
+    // Added 2026-12-15 at the end, so no saved choice moves.
+    VerdigrisSteel,
+    CopperSteel,
 }
 
 impl ThemeId {
@@ -31,6 +34,8 @@ impl ThemeId {
             ThemeId::HotSteel   => "Hot Steel",
             ThemeId::Terminal   => "Terminal",
             ThemeId::Washi      => "Washi",
+            ThemeId::VerdigrisSteel => "Verdigris Steel",
+            ThemeId::CopperSteel    => "Copper Steel",
         }
     }
 
@@ -43,6 +48,8 @@ impl ThemeId {
         ThemeId::HotSteel,
         ThemeId::Terminal,
         ThemeId::Washi,
+        ThemeId::VerdigrisSteel,
+        ThemeId::CopperSteel,
     ];
 }
 
@@ -54,6 +61,8 @@ pub struct Theme {
     pub card_border: Color32,
     pub titlebar_bg: Color32,
     pub hover_bg: Color32,
+    /// The vault's `border`: the outline of popups, menus, tooltips and windows.
+    pub border: Color32,
 
     // Text
     pub text_primary: Color32,
@@ -77,14 +86,14 @@ pub struct Theme {
     pub crit: Color32,
 }
 
-// Palettes are the vault's Theme-Palettes-and-Templates.md table as of 2026-12-05b, mapped onto this
+// Palettes are the vault's Theme-Palettes-and-Templates.md table as of 2026-12-18d, mapped onto this
 // app's fields the same way for every theme: bg = background, card_bg = text_dim = panel,
-// titlebar_bg = slider_track, card_border = widget_border, hover_bg = selection_bg,
+// titlebar_bg = slider_track, card_border = widget_border, hover_bg = selection_bg, border = border,
 // text_primary = text, text_subtle = text_muted, ok/warn/crit = success/warning/error.
 //
 // The metric accents are this app's own and are drawn as text on cards and the window, so they must
 // reach 4.5:1 on bg and card_bg. The dark themes share the neon set below, with a few reds lifted per
-// theme where a surface is too light for them; the two light themes share a darker set of the same hues.
+// theme where a surface is too light for them; Jizo, the one light theme, has a darker set of the same hues.
 const ACCENT_CPU:  Color32 = Color32::from_rgb(0xff, 0x55, 0x33);
 const ACCENT_MEM:  Color32 = Color32::from_rgb(0x00, 0xff, 0xdd);
 const ACCENT_GPU:  Color32 = Color32::from_rgb(0xff, 0x88, 0x66);
@@ -113,6 +122,7 @@ impl Theme {
                 card_border:  Color32::from_rgb(0x87, 0x9c, 0x97),
                 titlebar_bg:  Color32::from_rgb(0x19, 0x2b, 0x2b),
                 hover_bg:     Color32::from_rgb(0x8f, 0x56, 0x54),
+                border:       Color32::from_rgb(0x22, 0x31, 0x31),
                 text_primary: Color32::from_rgb(0xff, 0xf4, 0xee),
                 text_subtle:  Color32::from_rgb(0xcc, 0xba, 0xb0),
                 text_dim:     Color32::from_rgb(0x13, 0x21, 0x22),
@@ -135,6 +145,7 @@ impl Theme {
                 card_border:  Color32::from_rgb(0x41, 0xa4, 0x5e),
                 titlebar_bg:  Color32::from_rgb(0x1c, 0x37, 0x2e),
                 hover_bg:     Color32::from_rgb(0xa0, 0x54, 0x4c),
+                border:       Color32::from_rgb(0x2c, 0x57, 0x39),
                 text_primary: Color32::from_rgb(0xe9, 0xec, 0xeb),
                 text_subtle:  Color32::from_rgb(0x92, 0xc8, 0xa2),
                 text_dim:     Color32::from_rgb(0x19, 0x29, 0x23),
@@ -156,6 +167,7 @@ impl Theme {
                 card_border:  Color32::from_rgb(0x6c, 0x80, 0x7f),
                 titlebar_bg:  Color32::from_rgb(0x2b, 0x2d, 0x2d),
                 hover_bg:     Color32::from_rgb(0x51, 0x3c, 0x4a),
+                border:       Color32::from_rgb(0x3a, 0x3c, 0x3c),
                 text_primary: Color32::from_rgb(0xea, 0xeb, 0xeb),
                 text_subtle:  Color32::from_rgb(0xaa, 0xb1, 0xb0),
                 text_dim:     Color32::from_rgb(0x22, 0x24, 0x24),
@@ -170,26 +182,28 @@ impl Theme {
                 warn:         Color32::from_rgb(0xb6, 0x95, 0x5e),
                 crit:         Color32::from_rgb(0xdc, 0xaf, 0xac),
             },
-            // Wada combination 344: Lyons blue and aconite violet (2026-12-05).
+            // The default. Sean's Sandbox palette (2026-12-14): neutral grey surfaces, pale-blue accent,
+            // a bright border.
             ThemeId::ColdSteel => Self {
-                bg:           Color32::from_rgb(0x0c, 0x0e, 0x0f),
-                card_bg:      Color32::from_rgb(0x14, 0x16, 0x17),
-                card_border:  Color32::from_rgb(0x55, 0x69, 0x8d),
-                titlebar_bg:  Color32::from_rgb(0x1c, 0x1e, 0x1f),
-                hover_bg:     Color32::from_rgb(0x28, 0x4b, 0x88),
-                text_primary: Color32::from_rgb(0xe9, 0xec, 0xed),
-                text_subtle:  Color32::from_rgb(0xa4, 0xb2, 0xc9),
-                text_dim:     Color32::from_rgb(0x14, 0x16, 0x17),
-                accent:       Color32::from_rgb(0x67, 0x92, 0xdd),
+                bg:           Color32::from_rgb(0x11, 0x12, 0x12),
+                card_bg:      Color32::from_rgb(0x1b, 0x1d, 0x1d),
+                card_border:  Color32::from_rgb(0x78, 0x7a, 0x7a),
+                titlebar_bg:  Color32::from_rgb(0x24, 0x26, 0x26),
+                hover_bg:     Color32::from_rgb(0x66, 0x68, 0x68),
+                border:       Color32::from_rgb(0xd0, 0xd3, 0xd3),
+                text_primary: Color32::from_rgb(0xe9, 0xe9, 0xe9),
+                text_subtle:  Color32::from_rgb(0xaa, 0xb1, 0xb1),
+                text_dim:     Color32::from_rgb(0x1b, 0x1d, 0x1d),
+                accent:       Color32::from_rgb(0xa8, 0xd2, 0xfe),
                 accent_cpu:   ACCENT_CPU,
                 accent_mem:   ACCENT_MEM,
                 accent_gpu:   ACCENT_GPU,
                 accent_net:   ACCENT_NET,
                 accent_disk:  ACCENT_DISK,
-                accent_temp:  ACCENT_TEMP,
-                ok:           Color32::from_rgb(0x79, 0xbf, 0x7d),
-                warn:         Color32::from_rgb(0xc3, 0x9e, 0x60),
-                crit:         Color32::from_rgb(0xd9, 0x70, 0x66),
+                accent_temp:  Color32::from_rgb(0xff, 0x48, 0x2b), // lifted: the shared red is 4.42:1 on this panel
+                ok:           Color32::from_rgb(0x71, 0xbf, 0x82),
+                warn:         Color32::from_rgb(0xbf, 0xa0, 0x6d),
+                crit:         Color32::from_rgb(0xd6, 0x6e, 0x64),
             },
             // Light. Wada combination 295: straw yellow and ultramarine (2026-12-05b).
             ThemeId::Jizo => Self {
@@ -198,6 +212,7 @@ impl Theme {
                 card_border:  Color32::from_rgb(0x36, 0x64, 0x8f),
                 titlebar_bg:  Color32::from_rgb(0xd9, 0xc0, 0x9f),
                 hover_bg:     Color32::from_rgb(0x99, 0xb4, 0xd0),
+                border:       Color32::from_rgb(0xc8, 0xb0, 0x91),
                 text_primary: Color32::from_rgb(0x1e, 0x0e, 0x3f),
                 text_subtle:  Color32::from_rgb(0x22, 0x50, 0x79),
                 text_dim:     Color32::from_rgb(0xdf, 0xdd, 0xb6),
@@ -219,6 +234,7 @@ impl Theme {
                 card_border:  Color32::from_rgb(0x75, 0x70, 0x71),
                 titlebar_bg:  Color32::from_rgb(0x1e, 0x1c, 0x1d),
                 hover_bg:     Color32::from_rgb(0x30, 0x5c, 0x61),
+                border:       Color32::from_rgb(0x28, 0x26, 0x26),
                 text_primary: Color32::from_rgb(0xdb, 0xd6, 0xd7),
                 text_subtle:  Color32::from_rgb(0xa3, 0x9c, 0x9e),
                 text_dim:     Color32::from_rgb(0x16, 0x14, 0x14),
@@ -233,13 +249,14 @@ impl Theme {
                 warn:         Color32::from_rgb(0xc3, 0x9e, 0x60),
                 crit:         Color32::from_rgb(0xd9, 0x70, 0x66),
             },
-            // The default. Wada combination 2: Tyrian-blue surfaces, ice-blue accent (2026-12-05).
+            // Wada combination 2: Tyrian-blue surfaces, ice-blue accent (2026-12-05).
             ThemeId::Terminal => Self {
                 bg:           Color32::from_rgb(0x04, 0x11, 0x1b),
                 card_bg:      Color32::from_rgb(0x0b, 0x1a, 0x25),
                 card_border:  Color32::from_rgb(0x4a, 0x73, 0x7d),
                 titlebar_bg:  Color32::from_rgb(0x13, 0x22, 0x2e),
                 hover_bg:     Color32::from_rgb(0x26, 0x51, 0x71),
+                border:       Color32::from_rgb(0x1c, 0x2b, 0x37),
                 text_primary: Color32::from_rgb(0xe3, 0xf1, 0xf5),
                 text_subtle:  Color32::from_rgb(0x95, 0xb8, 0xc1),
                 text_dim:     Color32::from_rgb(0x0b, 0x1a, 0x25),
@@ -254,31 +271,77 @@ impl Theme {
                 warn:         Color32::from_rgb(0xc3, 0x9e, 0x60),
                 crit:         Color32::from_rgb(0xd9, 0x70, 0x66),
             },
-            // Light. Wada combination 290: parchment and sage, olive ink (2026-12-05b).
+            // Dark since 2026-12-18 (Sean's "Washi Dark", from Wada 290): olive-black page, a panel sunk
+            // below it, pink accent.
             ThemeId::Washi => Self {
-                bg:           Color32::from_rgb(0xd8, 0xd3, 0xbe),
-                card_bg:      Color32::from_rgb(0xd1, 0xdd, 0xd4),
-                card_border:  Color32::from_rgb(0x61, 0x64, 0x3e),
-                titlebar_bg:  Color32::from_rgb(0xb3, 0xc9, 0xba),
-                hover_bg:     Color32::from_rgb(0x8a, 0xb8, 0x99),
-                text_primary: Color32::from_rgb(0x1b, 0x1d, 0x00),
-                text_subtle:  Color32::from_rgb(0x50, 0x53, 0x2f),
-                text_dim:     Color32::from_rgb(0xd1, 0xdd, 0xd4),
-                accent:       Color32::from_rgb(0x5f, 0x34, 0x38),
-                accent_cpu:   LIGHT_CPU,
-                accent_mem:   LIGHT_MEM,
-                accent_gpu:   LIGHT_GPU,
-                accent_net:   LIGHT_NET,
-                accent_disk:  LIGHT_DISK,
-                accent_temp:  LIGHT_TEMP,
-                ok:           Color32::from_rgb(0x00, 0x5c, 0x27),
-                warn:         Color32::from_rgb(0x6f, 0x47, 0x00),
-                crit:         Color32::from_rgb(0x61, 0x00, 0x12),
+                bg:           Color32::from_rgb(0x1e, 0x18, 0x04),
+                card_bg:      Color32::from_rgb(0x07, 0x0f, 0x0a),
+                card_border:  Color32::from_rgb(0xa2, 0xa5, 0x7d),
+                titlebar_bg:  Color32::from_rgb(0x10, 0x21, 0x17),
+                hover_bg:     Color32::from_rgb(0x2d, 0x4f, 0x39),
+                border:       Color32::from_rgb(0x1a, 0x2c, 0x20),
+                text_primary: Color32::from_rgb(0xb6, 0xbb, 0x97),
+                text_subtle:  Color32::from_rgb(0x81, 0x87, 0x87),
+                text_dim:     Color32::from_rgb(0x07, 0x0f, 0x0a),
+                accent:       Color32::from_rgb(0xe9, 0xb4, 0xb7),
+                accent_cpu:   ACCENT_CPU,
+                accent_mem:   ACCENT_MEM,
+                accent_gpu:   ACCENT_GPU,
+                accent_net:   ACCENT_NET,
+                accent_disk:  ACCENT_DISK,
+                accent_temp:  ACCENT_TEMP,
+                ok:           Color32::from_rgb(0x81, 0xce, 0x92),
+                warn:         Color32::from_rgb(0xd8, 0xaa, 0x70),
+                crit:         Color32::from_rgb(0xfc, 0xcd, 0xcb),
+            },
+            // Wada 340 on Cold Steel's lightness (2026-12-15): sea-green accent.
+            ThemeId::VerdigrisSteel => Self {
+                bg:           Color32::from_rgb(0x10, 0x13, 0x12),
+                card_bg:      Color32::from_rgb(0x1a, 0x1d, 0x1d),
+                card_border:  Color32::from_rgb(0x77, 0x7b, 0x7a),
+                titlebar_bg:  Color32::from_rgb(0x23, 0x26, 0x26),
+                hover_bg:     Color32::from_rgb(0x65, 0x69, 0x68),
+                border:       Color32::from_rgb(0xcf, 0xd3, 0xd2),
+                text_primary: Color32::from_rgb(0xe8, 0xe9, 0xe9),
+                text_subtle:  Color32::from_rgb(0xa8, 0xb2, 0xaf),
+                text_dim:     Color32::from_rgb(0x1a, 0x1d, 0x1d),
+                accent:       Color32::from_rgb(0x95, 0xe7, 0xd4),
+                accent_cpu:   ACCENT_CPU,
+                accent_mem:   ACCENT_MEM,
+                accent_gpu:   ACCENT_GPU,
+                accent_net:   ACCENT_NET,
+                accent_disk:  ACCENT_DISK,
+                accent_temp:  Color32::from_rgb(0xff, 0x48, 0x2b), // lifted: the shared red is 4.42:1 on this panel
+                ok:           Color32::from_rgb(0x85, 0xd3, 0x88),
+                warn:         Color32::from_rgb(0xbf, 0x84, 0x1e),
+                crit:         Color32::from_rgb(0xe7, 0x7e, 0x77),
+            },
+            // Wada 256 on Cold Steel's lightness (2026-12-15): cinnamon accent.
+            ThemeId::CopperSteel => Self {
+                bg:           Color32::from_rgb(0x14, 0x11, 0x10),
+                card_bg:      Color32::from_rgb(0x1f, 0x1c, 0x1b),
+                card_border:  Color32::from_rgb(0x7c, 0x79, 0x77),
+                titlebar_bg:  Color32::from_rgb(0x28, 0x25, 0x24),
+                hover_bg:     Color32::from_rgb(0x6a, 0x67, 0x65),
+                border:       Color32::from_rgb(0xd5, 0xd1, 0xd0),
+                text_primary: Color32::from_rgb(0xea, 0xe9, 0xe8),
+                text_subtle:  Color32::from_rgb(0xb7, 0xad, 0xaa),
+                text_dim:     Color32::from_rgb(0x1f, 0x1c, 0x1b),
+                accent:       Color32::from_rgb(0xfb, 0xb9, 0x9f),
+                accent_cpu:   ACCENT_CPU,
+                accent_mem:   ACCENT_MEM,
+                accent_gpu:   ACCENT_GPU,
+                accent_net:   ACCENT_NET,
+                accent_disk:  ACCENT_DISK,
+                accent_temp:  Color32::from_rgb(0xff, 0x48, 0x2b), // lifted: the shared red is 4.42:1 on this panel
+                ok:           Color32::from_rgb(0x86, 0xd4, 0x89),
+                warn:         Color32::from_rgb(0xbf, 0x84, 0x1d),
+                crit:         Color32::from_rgb(0xe8, 0x7f, 0x78),
             },
         }
     }
 
-    /// True for Jizo and Washi: the background is closer to white than to black. `apply` picks
+    /// True for Jizo only (Washi went dark on 2026-12-18): the background is closer to white than to black. `apply` picks
     /// egui's light base from this, so no theme needs a "light" flag.
     pub fn is_light(&self) -> bool {
         luminance(self.bg) > 0.5
@@ -345,7 +408,21 @@ impl Theme {
         visuals.widgets.open.corner_radius = CornerRadius::same(4);
         visuals.widgets.open.expansion = 0.0;
 
+        // egui fills a plain button, a combo box and a grid's header band from weak_bg_fill, not
+        // bg_fill: the same palette colours, or they stay egui's grey (vault 2026-12-17).
+        let w = &mut visuals.widgets;
+        for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+            s.weak_bg_fill = s.bg_fill;
+        }
+
         visuals.override_text_color = Some(self.text_primary);
+        // Hint text and ui.weak(): egui's text at 60 percent fell under 4.5:1 on the light theme.
+        visuals.weak_text_color = Some(self.text_subtle);
+        // ui.code sits on the track, as a plain button does (0.38 moved code_bg_color here).
+        visuals.code.bg_color = self.titlebar_bg;
+        // Popups, menus, tooltips and windows: outlined in the palette's border, with an accent cursor.
+        visuals.window_stroke = Stroke::new(1.0, self.border);
+        visuals.text_cursor.stroke = Stroke::new(2.0, self.accent);
 
         style.visuals = visuals;
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
@@ -426,11 +503,11 @@ mod tests {
     }
 
     #[test]
-    fn only_jizo_and_washi_get_the_light_base() {
+    fn only_jizo_gets_the_light_base() {
         for &id in ThemeId::ALL {
             assert_eq!(
                 Theme::from_id(id).is_light(),
-                matches!(id, ThemeId::Jizo | ThemeId::Washi),
+                matches!(id, ThemeId::Jizo),
                 "{}",
                 id.label()
             );
@@ -442,14 +519,27 @@ mod tests {
         let mut labels: Vec<_> = ThemeId::ALL.iter().map(|t| t.label()).collect();
         labels.sort_unstable();
         labels.dedup();
-        assert_eq!(labels.len(), 8);
+        assert_eq!(labels.len(), 10);
         assert!(ThemeId::ALL.contains(&ThemeId::default()));
     }
 
-    /// Terminal is the default by Sean's decision (2026-12-05), a recorded exception to the vault's
-    /// Cold Steel. Changing it changes what every new install and every Reset looks like.
+    /// Cold Steel is the default in every BagPipes app (Sean, 2026-12-15, ending this app's
+    /// Terminal exception). Changing it changes what every new install and every Reset looks like.
     #[test]
-    fn the_default_theme_is_terminal() {
-        assert!(ThemeId::default() == ThemeId::Terminal);
+    fn the_default_theme_is_cold_steel() {
+        assert!(ThemeId::default() == ThemeId::ColdSteel);
+    }
+
+    /// Saved `theme_id` values are variant names, so the two added themes must not rename or
+    /// reorder the older ones, and an old file naming Terminal or Washi still loads it.
+    #[test]
+    fn saved_theme_names_still_load() {
+        for (json, id) in [
+            ("\"Terminal\"", ThemeId::Terminal),
+            ("\"Washi\"", ThemeId::Washi),
+            ("\"CopperSteel\"", ThemeId::CopperSteel),
+        ] {
+            assert!(serde_json::from_str::<ThemeId>(json).ok() == Some(id), "{json}");
+        }
     }
 }
