@@ -241,7 +241,7 @@ where
 /// Renames a config that failed to parse to `<name>.corrupt-<stamp>[-n]`, never over an
 /// earlier one, so the next save can't destroy the only copy of the user's settings.
 fn quarantine(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let stamp = jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S");
     let mut n = 0u32;
     loop {
         let mut name = path.as_os_str().to_os_string();

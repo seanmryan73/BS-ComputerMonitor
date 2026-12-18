@@ -1,6 +1,6 @@
 [package]
 name = "bc-computer-monitor"
-version = "2026.1218.0"   # YYYY.MMDD.N (vault Author-Version-Standards § Software)
+version = "2026.1218.1"   # YYYY.MMDD.N (vault Author-Version-Standards § Software)
 publish = false   # private app; lets cargo-deny skip its own licence field
 edition = "2021"
 rust-version = "1.96"
@@ -27,7 +27,7 @@ serde_json = "1"
 parking_lot = "0.12"
 log = "0.4"
 env_logger = "0.11"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }   # log file name + banner
+jiff = "1.1"   # log file name, banner and line times; replaced the unmaintained chrono 2026-12-18 (env_logger already pulls jiff)
 
 [target.'cfg(windows)'.dependencies]
 wmi = "0.18"

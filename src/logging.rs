@@ -23,7 +23,6 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime};
 
-use chrono::Datelike;
 use env_logger::{Builder, Env, Target};
 
 /// Folder name under both `%APPDATA%` (settings) and `%LOCALAPPDATA%` (logs).
@@ -91,7 +90,7 @@ enum PreviousEnd {
 }
 
 fn log_previous_end(last_alive: SystemTime) {
-    let at = chrono::DateTime::<chrono::Local>::from(last_alive).format("%Y-%m-%d %H:%M:%S");
+    let at = local(last_alive).strftime("%Y-%m-%d %H:%M:%S");
     match classify_previous_end(last_alive) {
         Ok(PreviousEnd::Shutdown) => log::info!(
             "previous session (last alive {at}) ended with a Windows shutdown or restart \
@@ -129,7 +128,10 @@ fn classify_previous_end(last_alive: SystemTime) -> Result<PreviousEnd, String> 
 /// Event Log XPath for any of `ids` created in `[from, to]`.
 fn event_query(ids: &[u32], from: SystemTime, to: Option<SystemTime>) -> String {
     let utc = |t: SystemTime| {
-        chrono::DateTime::<chrono::Utc>::from(t).format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+        jiff::Timestamp::try_from(t)
+            .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+            .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+            .to_string()
     };
     let ids = ids.iter().map(|id| format!("EventID={id}")).collect::<Vec<_>>().join(" or ");
     let mut time = format!("@SystemTime>='{}'", utc(from));
@@ -219,23 +221,36 @@ fn prune_old_logs(dir: &Path, keep: usize) {
 
 /// `[14:03:22.418 +012:41.207 INFO ]`: time of day lines up with Event Viewer, elapsed answers
 /// "how long".
-fn format_stamp(time_of_day: chrono::NaiveTime, elapsed_ms: u128, level: &str) -> String {
-    format!("[{} +{} {level:<5}]", time_of_day.format("%H:%M:%S%.3f"), format_elapsed(elapsed_ms))
+fn format_stamp(time_of_day: jiff::civil::Time, elapsed_ms: u128, level: &str) -> String {
+    format!("[{} +{} {level:<5}]", time_of_day.strftime("%H:%M:%S%.3f"), format_elapsed(elapsed_ms))
 }
 
-/// Day (days since CE) of the last line written; `date is now` goes out when it changes.
+/// `t` in the system time zone (Windows' own, daylight saving included). A time jiff can't hold,
+/// which `SystemTime` never gives in practice, reads as the Unix epoch rather than failing a log line.
+fn local(t: SystemTime) -> jiff::ZonedDateTime {
+    jiff::Timestamp::try_from(t)
+        .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+}
+
+/// A date as one number that changes when the day does: `20261218`.
+fn day_key(d: jiff::civil::Date) -> i32 {
+    i32::from(d.year()) * 10_000 + i32::from(d.month()) * 100 + i32::from(d.day())
+}
+
+/// Day (`day_key`) of the last line written; `date is now` goes out when it changes.
 static LAST_DAY: AtomicI32 = AtomicI32::new(i32::MIN);
 
 fn builder() -> Builder {
     let mut builder = Builder::from_env(Env::default().default_filter_or(DEFAULT_FILTER));
     builder.format(|buf, record| {
         let ms = LAUNCH.get_or_init(Instant::now).elapsed().as_millis();
-        let now = chrono::Local::now();
+        let now = jiff::ZonedDateTime::now();
         let level = record.level().to_string();
-        let day = now.date_naive().num_days_from_ce();
+        let day = day_key(now.date());
         let previous = LAST_DAY.swap(day, Ordering::Relaxed);
         if previous != i32::MIN && previous != day {
-            writeln!(buf, "{} date is now {}", format_stamp(now.time(), ms, "INFO"), now.format("%Y-%m-%d"))?;
+            writeln!(buf, "{} date is now {}", format_stamp(now.time(), ms, "INFO"), now.strftime("%Y-%m-%d"))?;
         }
         writeln!(buf, "{} {}", format_stamp(now.time(), ms, &level), record.args())
     });
@@ -246,13 +261,13 @@ fn builder() -> Builder {
 /// aid, not load-bearing. Must run before anything logs. Returns the log file when one was opened.
 pub fn init() -> Option<PathBuf> {
     let _ = LAUNCH.set(Instant::now());
-    let now = chrono::Local::now();
-    LAST_DAY.store(now.date_naive().num_days_from_ce(), Ordering::Relaxed);
+    let now = jiff::ZonedDateTime::now();
+    LAST_DAY.store(day_key(now.date()), Ordering::Relaxed);
     if let Some(dir) = log_dir() {
         if fs::create_dir_all(&dir).is_ok() {
             // Prune to KEEP-1 so the file created below brings the total to KEEP.
             prune_old_logs(&dir, KEEP_LOGS - 1);
-            let path = dir.join(format!("log-{}.log", now.format("%Y%m%d-%H%M%S")));
+            let path = dir.join(format!("log-{}.log", now.strftime("%Y%m%d-%H%M%S")));
             if let Ok(mut file) = File::create(&path) {
                 // pid and exe path tell a stale running copy from the build just made.
                 let exe = std::env::current_exe()
@@ -260,7 +275,7 @@ pub fn init() -> Option<PathBuf> {
                 let _ = writeln!(
                     file,
                     "started at {} v{} pid {} exe {exe}",
-                    now.format("%Y-%m-%d %H:%M:%S %z"),
+                    now.strftime("%Y-%m-%d %H:%M:%S %z"),
                     env!("CARGO_PKG_VERSION"),
                     std::process::id()
                 );
@@ -315,9 +330,50 @@ mod tests {
 
     #[test]
     fn stamps_carry_time_of_day_then_elapsed() {
-        let t = chrono::NaiveTime::from_hms_milli_opt(14, 3, 22, 418).unwrap();
+        let t = jiff::civil::Time::new(14, 3, 22, 418_000_000).unwrap();
         assert_eq!(format_stamp(t, 761_207, "INFO"), "[14:03:22.418 +012:41.207 INFO ]");
         assert_eq!(format_stamp(t, 0, "WARN"), "[14:03:22.418 +000:00.000 WARN ]");
+    }
+
+    #[test]
+    fn the_day_key_changes_at_midnight_and_only_then() {
+        let d = |y, m, day| jiff::civil::Date::new(y, m, day).unwrap();
+        assert_eq!(day_key(d(2026, 12, 18)), 20_261_218);
+        assert_ne!(day_key(d(2026, 12, 31)), day_key(d(2027, 1, 1)));
+        assert!(day_key(d(2026, 12, 31)) < day_key(d(2027, 1, 1)));
+    }
+
+    /// jiff falls back to UTC when it can't name the Windows time zone, which would stamp every
+    /// line hours off with no error. So its local time must match Windows' own conversion, in
+    /// winter, in summer (daylight saving) and now.
+    #[cfg(windows)]
+    #[test]
+    fn local_time_matches_windows_own_conversion() {
+        use windows::Win32::Foundation::SYSTEMTIME;
+        use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
+        for t in [
+            SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000), // 2027-01-15 08:00Z
+            SystemTime::UNIX_EPOCH + Duration::from_secs(1_783_000_000), // 2026-07-02 13:46Z
+            SystemTime::now(),
+        ] {
+            let utc = jiff::Timestamp::try_from(t).unwrap().to_zoned_datetime(jiff::tz::TimeZone::UTC);
+            let st = |z: &jiff::ZonedDateTime| SYSTEMTIME {
+                wYear: z.year() as u16,
+                wMonth: z.month() as u16,
+                wDayOfWeek: 0,
+                wDay: z.day() as u16,
+                wHour: z.hour() as u16,
+                wMinute: z.minute() as u16,
+                wSecond: z.second() as u16,
+                wMilliseconds: 0,
+            };
+            let mut windows_local = SYSTEMTIME::default();
+            // SAFETY: both pointers are to live, initialised SYSTEMTIMEs for the call's duration.
+            unsafe { SystemTimeToTzSpecificLocalTime(None, &st(&utc), &mut windows_local) }.unwrap();
+            let ours = st(&local(t));
+            let key = |s: &SYSTEMTIME| (s.wYear, s.wMonth, s.wDay, s.wHour, s.wMinute, s.wSecond);
+            assert_eq!(key(&ours), key(&windows_local), "at {}", utc.strftime("%Y-%m-%d %H:%M:%SZ"));
+        }
     }
 
     #[test]
