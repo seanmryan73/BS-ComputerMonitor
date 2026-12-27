@@ -406,6 +406,32 @@ pub struct MonitorApp {
     /// Last tooltip pushed to the tray icon — avoids a Shell_NotifyIcon call per frame.
     #[cfg(windows)]
     last_tray_tip: String,
+    /// eframe's saved window geometry from when the window was last not minimized. See [`keep_window`].
+    last_window: Option<String>,
+}
+
+/// Where eframe's `persistence` keeps the window's position and size.
+const WINDOW_KEY: &str = "window";
+
+/// Window width on a first run, and when the saved one is a minimized window's.
+pub const START_WIDTH: f32 = 350.0;
+
+/// Whether eframe saved this geometry while the window was minimized. Windows parks a minimized
+/// window at (-32000, -32000), and this frameless one then measures about 160 x 27 points: wider than
+/// the minimum width, so the size alone doesn't give it away.
+fn is_minimized_window(saved: &str) -> bool {
+    saved.contains("x:-32000")
+}
+
+/// eframe saves the geometry even while minimized, and the next launch would open a sliver in a screen
+/// corner. Puts the last good one back; `last` follows every save made while not minimized.
+fn keep_window(storage: &mut dyn eframe::Storage, last: &mut Option<String>) {
+    let Some(saved) = storage.get_string(WINDOW_KEY) else { return };
+    if !is_minimized_window(&saved) {
+        *last = Some(saved);
+    } else if let Some(good) = last {
+        storage.set_string(WINDOW_KEY, good.clone());
+    }
 }
 
 impl MonitorApp {
@@ -439,6 +465,11 @@ impl MonitorApp {
         // Create card_vis Arc before starting the collector so it can read the selected GPU.
         let card_vis_arc = Arc::new(Mutex::new(vis_init));
         collector::start(Arc::clone(&snapshot), Arc::clone(&card_vis_arc));
+
+        let last_window = cc
+            .storage
+            .and_then(|s| s.get_string(WINDOW_KEY))
+            .filter(|w| !is_minimized_window(w));
 
         Self {
             snapshot,
@@ -485,9 +516,10 @@ impl MonitorApp {
             peak_temp:   0.0,
             peak_net_rx: 0.0,
             #[cfg(windows)]
-            tray: crate::tray::TrayHandle::build(),
+            tray: crate::tray::TrayHandle::build(&cc.egui_ctx),
             #[cfg(windows)]
             last_tray_tip: String::new(),
+            last_window,
         }
     }
 
@@ -523,6 +555,37 @@ impl MonitorApp {
         if let Some(u) = snap.gpu.utilization_percent { self.peak_gpu  = self.peak_gpu.max(u); }
         if let Some(d) = snap.system_disk()           { self.peak_disk = self.peak_disk.max(d.usage_percent()); }
         if let Some(t) = snap.temps.cpu_celsius       { self.peak_temp = self.peak_temp.max(t); }
+    }
+
+    /// Updates the live tray tooltip and acts on Show / Exit.
+    #[cfg(windows)]
+    fn poll_tray(&mut self, ctx: &Context) {
+        let Some(tray) = &self.tray else { return };
+        let tip = self.snapshot.read().map(|snap| {
+            format!("CPU {:.0}%{}",
+                snap.cpu.total_usage,
+                snap.gpu.utilization_percent
+                    .filter(|_| snap.gpu.available)
+                    .map(|g| format!("  ·  GPU {:.0}%", g))
+                    .unwrap_or_default(),
+            )
+        }).unwrap_or_default();
+        if tip != self.last_tray_tip {
+            tray.set_tooltip(&tip);
+            self.last_tray_tip = tip;
+        }
+        while let Ok(cmd) = tray.rx.try_recv() {
+            match cmd {
+                crate::tray::TrayCmd::ShowWindow => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                crate::tray::TrayCmd::Exit => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
     }
 
     /// Advance card-collapse animations.
@@ -629,6 +692,36 @@ fn check_elevated() -> bool {
 fn check_elevated() -> bool { true }
 
 impl eframe::App for MonitorApp {
+    /// Runs before every `ui`, and alone while the window is minimized (eframe 0.38), so whatever must
+    /// keep working then lives here: the tray and the histories.
+    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        // The idle rate, and what keeps this running while minimized. `ui` asks for more when it needs it.
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+
+        #[cfg(windows)]
+        self.poll_tray(ctx);
+
+        // Gate history pushes to match the background collector interval
+        if self.last_tick.elapsed() >= crate::collector::INTERVAL {
+            // What drove the rate: an animation, input, or the Settings viewport being open.
+            log::debug!(
+                "ui: {:.1} frames/s ({} animating, {} with input, settings {})",
+                self.frames_since_tick as f32 / self.last_tick.elapsed().as_secs_f32(),
+                self.frames_anim,
+                self.frames_input,
+                if self.show_about { "open" } else { "closed" }
+            );
+            self.frames_since_tick = 0;
+            self.frames_anim = 0;
+            self.frames_input = 0;
+            let snap = self.snapshot.read().map(|g| g.clone()).unwrap_or_default();
+            let fps_snap = self.fps.read().map(|g| g.clone()).unwrap_or_default();
+            let ping_snap = self.ping.read().map(|g| g.clone()).unwrap_or_default();
+            self.tick_histories(&snap, &fps_snap, &ping_snap);
+            self.last_tick = std::time::Instant::now();
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         pace_frame(ctx);
@@ -643,14 +736,12 @@ impl eframe::App for MonitorApp {
         }
 
         // Repaint at 60 fps only while card animations are running. Armed passthrough mode
-        // polls the Ctrl key every ~100 ms. Otherwise 500 ms is plenty for stats.
+        // polls the Ctrl key every ~100 ms. Otherwise the 500 ms set in `logic` is plenty for stats.
         let any_anim = self.card_anim.scale.iter().any(|&s| s > 0.001 && s < 0.999);
         if any_anim {
             ctx.request_repaint();
         } else if vis_snap.passthrough_mode {
             ctx.request_repaint_after(AMBIENT_REPAINT);
-        } else {
-            ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
 
         // Find the main window HWND once (FindWindowW is reliable on Windows)
@@ -716,8 +807,10 @@ impl eframe::App for MonitorApp {
             self.startup_resize_pending = false;
             // 100, not 200: Minimal with two cards, or Full with only CPU + MEM, is shorter than 200.
             ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(110.0, 100.0)));
+            // `None`: a first run, or a file an older build saved while minimized, whose width is a sliver.
             let cur_w = ctx.input(|i| i.viewport().inner_rect)
-                .map(|r| r.width()).unwrap_or(350.0);
+                .filter(|_| self.last_window.is_some())
+                .map_or(START_WIDTH, |r| r.width());
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
                 egui::vec2(cur_w, compact_window_height(&vis_snap)),
             ));
@@ -759,58 +852,19 @@ impl eframe::App for MonitorApp {
         let fps_snap = self.fps.read().map(|g| g.clone()).unwrap_or_default();
         let ping_snap = self.ping.read().map(|g| g.clone()).unwrap_or_default();
 
-        // Poll tray icon events — update live tooltip + handle Exit / Show commands
-        #[cfg(windows)]
-        if let Some(ref tray) = self.tray {
-            let tip = format!("CPU {:.0}%{}",
-                snap.cpu.total_usage,
-                snap.gpu.utilization_percent
-                    .filter(|_| snap.gpu.available)
-                    .map(|g| format!("  ·  GPU {:.0}%", g))
-                    .unwrap_or_default(),
-            );
-            if tip != self.last_tray_tip {
-                tray.set_tooltip(&tip);
-                self.last_tray_tip = tip;
-            }
-            while let Ok(cmd) = tray.rx.try_recv() {
-                match cmd {
-                    crate::tray::TrayCmd::ShowWindow => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                    }
-                    crate::tray::TrayCmd::Exit => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                }
-            }
-        }
-
-        // Gate history pushes to match the background collector interval
+        // Counted here, logged and reset by the history tick in `logic`.
         self.frames_since_tick += 1;
         self.frames_anim += u32::from(any_anim);
         self.frames_input += u32::from(ctx.input(|i| !i.events.is_empty() || i.pointer.is_moving()));
-        if self.last_tick.elapsed() >= crate::collector::INTERVAL {
-            // What drove the rate: an animation, input, or the Settings viewport being open.
-            log::debug!(
-                "ui: {:.1} frames/s ({} animating, {} with input, settings {})",
-                self.frames_since_tick as f32 / self.last_tick.elapsed().as_secs_f32(),
-                self.frames_anim,
-                self.frames_input,
-                if self.show_about { "open" } else { "closed" }
-            );
-            self.frames_since_tick = 0;
-            self.frames_anim = 0;
-            self.frames_input = 0;
-            self.tick_histories(&snap, &fps_snap, &ping_snap);
-            self.last_tick = std::time::Instant::now();
-        }
 
         let dt = ctx.input(|i| i.unstable_dt).min(0.05);
         self.advance_card_anims(dt, &vis_snap);
 
         ui::draw(self, ui, frame, &snap, &fps_snap, &ping_snap);
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        keep_window(storage, &mut self.last_window);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -824,6 +878,34 @@ impl eframe::App for MonitorApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Default)]
+    struct MemStorage(std::collections::HashMap<String, String>);
+    impl eframe::Storage for MemStorage {
+        fn get_string(&self, key: &str) -> Option<String> { self.0.get(key).cloned() }
+        fn set_string(&mut self, key: &str, value: String) { self.0.insert(key.into(), value); }
+        fn remove_string(&mut self, key: &str) { self.0.remove(key); }
+        fn flush(&mut self) {}
+    }
+
+    /// Both strings are what eframe 0.38 wrote for this window.
+    #[test]
+    fn closing_while_minimized_keeps_the_last_window_geometry() {
+        use eframe::Storage as _;
+        const GOOD: &str = "(normal_geometry:(outer_position_pixels:Some((x:205.0,y:108.0)),scale_factor:1.25,inner_size_points:(x:205.6,y:498.4)),fullscreen:false,maximized:false)";
+        const MINIMIZED: &str = "(normal_geometry:(outer_position_pixels:Some((x:-32000.0,y:-32000.0)),scale_factor:1.25,inner_size_points:(x:159.2,y:27.2)),fullscreen:false,maximized:false)";
+        let mut storage = MemStorage::default();
+        let mut last = None;
+
+        storage.set_string(WINDOW_KEY, GOOD.into());
+        keep_window(&mut storage, &mut last);
+        assert_eq!(last.as_deref(), Some(GOOD));
+
+        storage.set_string(WINDOW_KEY, MINIMIZED.into());
+        keep_window(&mut storage, &mut last);
+        assert_eq!(storage.get_string(WINDOW_KEY).as_deref(), Some(GOOD));
+        assert_eq!(last.as_deref(), Some(GOOD));
+    }
 
     fn scratch_dir(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("bscm-test-{name}-{}", std::process::id()));

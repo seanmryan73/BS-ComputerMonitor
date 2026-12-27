@@ -21,7 +21,8 @@ pub struct TrayHandle {
 }
 
 impl TrayHandle {
-    pub fn build() -> Option<Self> {
+    /// `ctx` is woken on every click, so a minimized window acts on it at once.
+    pub fn build(ctx: &egui::Context) -> Option<Self> {
         let (tx, rx) = mpsc::channel::<TrayCmd>();
 
         // Menu items
@@ -36,19 +37,23 @@ impl TrayHandle {
 
         // Menu click → channel
         let tx_menu = tx.clone();
+        let ctx_menu = ctx.clone();
         MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
             if e.id == show_id {
                 let _ = tx_menu.send(TrayCmd::ShowWindow);
             } else if e.id == exit_id {
                 let _ = tx_menu.send(TrayCmd::Exit);
             }
+            ctx_menu.request_repaint();
         }));
 
         // Left-click on tray icon → show window
         let tx_tray = tx;
+        let ctx_tray = ctx.clone();
         TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
             if let TrayIconEvent::Click { button: MouseButton::Left, .. } = e {
                 let _ = tx_tray.send(TrayCmd::ShowWindow);
+                ctx_tray.request_repaint();
             }
         }));
 
@@ -56,6 +61,8 @@ impl TrayHandle {
 
         let tray = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
+            // On by default: a left click would also open the menu, which blocks the event loop until closed.
+            .with_menu_on_left_click(false)
             .with_tooltip("BS Computer Monitor")
             .with_icon(icon)
             .build()
