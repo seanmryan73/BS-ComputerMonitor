@@ -84,6 +84,7 @@ pub fn touch_session_marker() {
 
 #[derive(Debug, PartialEq)]
 enum PreviousEnd {
+    /// Windows shut down, restarted or signed out.
     Shutdown,
     PowerLoss,
     Unexplained,
@@ -93,8 +94,8 @@ fn log_previous_end(last_alive: SystemTime) {
     let at = local(last_alive).strftime("%Y-%m-%d %H:%M:%S");
     match classify_previous_end(last_alive) {
         Ok(PreviousEnd::Shutdown) => log::info!(
-            "previous session (last alive {at}) ended with a Windows shutdown or restart \
-             (System event 1074/6006)"
+            "previous session (last alive {at}) ended with a Windows shutdown, restart or \
+             sign-out (System event 1074/6006/7002)"
         ),
         Ok(PreviousEnd::PowerLoss) => log::warn!(
             "previous session (last alive {at}) ended when Windows stopped without shutting down \
@@ -118,6 +119,9 @@ fn classify_previous_end(last_alive: SystemTime) -> Result<PreviousEnd, String> 
     if system_log_has(&event_query(&[1074, 6006], from, Some(to)))? {
         return Ok(PreviousEnd::Shutdown);
     }
+    if system_log_has(&sign_out_query(from, to))? {
+        return Ok(PreviousEnd::Shutdown);
+    }
     // 41 and 6008 are written at the next boot, so they have no upper bound.
     if system_log_has(&event_query(&[41, 6008], last_alive, None))? {
         return Ok(PreviousEnd::PowerLoss);
@@ -125,14 +129,26 @@ fn classify_previous_end(last_alive: SystemTime) -> Result<PreviousEnd, String> 
     Ok(PreviousEnd::Unexplained)
 }
 
+/// Event Log XPath for a Windows sign-out, which ends an open app with no 1074 or 6006. By provider
+/// too: the Service Control Manager has a 7002 of its own.
+fn sign_out_query(from: SystemTime, to: SystemTime) -> String {
+    format!(
+        "*[System[Provider[@Name='Microsoft-Windows-Winlogon'] and EventID=7002 and \
+         TimeCreated[@SystemTime>='{}' and @SystemTime<='{}']]]",
+        utc(from),
+        utc(to)
+    )
+}
+
+fn utc(t: SystemTime) -> String {
+    jiff::Timestamp::try_from(t)
+        .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+        .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string()
+}
+
 /// Event Log XPath for any of `ids` created in `[from, to]`.
 fn event_query(ids: &[u32], from: SystemTime, to: Option<SystemTime>) -> String {
-    let utc = |t: SystemTime| {
-        jiff::Timestamp::try_from(t)
-            .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
-            .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
-            .to_string()
-    };
     let ids = ids.iter().map(|id| format!("EventID={id}")).collect::<Vec<_>>().join(" or ");
     let mut time = format!("@SystemTime>='{}'", utc(from));
     if let Some(to) = to {
@@ -398,6 +414,8 @@ mod tests {
         let long_ago = SystemTime::now() - Duration::from_secs(365 * 24 * 3600);
         assert_eq!(system_log_has(&event_query(&[6005, 6006], long_ago, None)), Ok(true));
         assert_eq!(classify_previous_end(SystemTime::now() + Duration::from_secs(3600)), Ok(PreviousEnd::Unexplained));
+        // Accepted is enough: a build machine may never have signed out.
+        assert!(system_log_has(&sign_out_query(long_ago, SystemTime::now())).is_ok());
     }
 
     #[test]
