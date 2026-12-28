@@ -429,6 +429,9 @@ impl Theme {
         style.spacing.window_margin = Margin::same(0);
         style.spacing.button_padding = egui::vec2(8.0, 4.0);
 
+        // egui keeps a light and a dark style, and `set_global_style` writes only the one in use. Without
+        // this, Windows in light mode shows egui's plain look instead of the theme.
+        ctx.set_theme(egui::ThemePreference::Dark);
         ctx.set_global_style(style);
     }
 }
@@ -541,5 +544,13 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<ThemeId>(json).ok() == Some(id), "{json}");
         }
+    }
+
+    /// Following Windows would show egui's own style whenever Windows is in the other mode.
+    #[test]
+    fn the_theme_does_not_follow_windows_light_or_dark_setting() {
+        let ctx = egui::Context::default();
+        Theme::from_id(ThemeId::default()).apply(&ctx);
+        assert_eq!(ctx.options(|o| o.theme_preference), egui::ThemePreference::Dark);
     }
 }
