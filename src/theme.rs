@@ -10,9 +10,11 @@ use serde::{Deserialize, Serialize};
 pub enum ThemeId {
     CoralStorm,
     Shibui,
-    Kasane,
-    /// The default, as in every BagPipes app (Sean, 2026-12-15; Terminal was until then).
+    /// Replaced Kasane on 2026-12-20 (vault); a saved "Kasane" loads as DarkRoom. The default since
+    /// 2026-12-23, as in every BagPipes app.
+    #[serde(alias = "Kasane")]
     #[default]
+    DarkRoom,
     ColdSteel,
     Jizo,
     HotSteel,
@@ -28,7 +30,7 @@ impl ThemeId {
         match self {
             ThemeId::CoralStorm => "Coral Storm",
             ThemeId::Shibui     => "Shibui",
-            ThemeId::Kasane     => "Kasane",
+            ThemeId::DarkRoom   => "DarkRoom",
             ThemeId::ColdSteel  => "Cold Steel",
             ThemeId::Jizo       => "Jizo",
             ThemeId::HotSteel   => "Hot Steel",
@@ -42,7 +44,7 @@ impl ThemeId {
     pub const ALL: &'static [ThemeId] = &[
         ThemeId::CoralStorm,
         ThemeId::Shibui,
-        ThemeId::Kasane,
+        ThemeId::DarkRoom,
         ThemeId::ColdSteel,
         ThemeId::Jizo,
         ThemeId::HotSteel,
@@ -86,27 +88,16 @@ pub struct Theme {
     pub crit: Color32,
 }
 
-// Palettes are the vault's Theme-Palettes-and-Templates.md table as of 2026-12-18d, mapped onto this
+// Palettes are the vault's Theme-Palettes-and-Templates.md table as of 2026-12-23b, mapped onto this
 // app's fields the same way for every theme: bg = background, card_bg = text_dim = panel,
 // titlebar_bg = slider_track, card_border = widget_border, hover_bg = selection_bg, border = border,
 // text_primary = text, text_subtle = text_muted, ok/warn/crit = success/warning/error.
 //
-// The metric accents are this app's own and are drawn as text on cards and the window, so they must
-// reach 4.5:1 on bg and card_bg. The dark themes share the neon set below, with a few reds lifted per
-// theme where a surface is too light for them; Jizo, the one light theme, has a darker set of the same hues.
-const ACCENT_CPU:  Color32 = Color32::from_rgb(0xff, 0x55, 0x33);
-const ACCENT_MEM:  Color32 = Color32::from_rgb(0x00, 0xff, 0xdd);
-const ACCENT_GPU:  Color32 = Color32::from_rgb(0xff, 0x88, 0x66);
-const ACCENT_NET:  Color32 = Color32::from_rgb(0x00, 0xdd, 0xbb);
-const ACCENT_DISK: Color32 = Color32::from_rgb(0xff, 0x44, 0x22);
-const ACCENT_TEMP: Color32 = Color32::from_rgb(0xff, 0x22, 0x00);
-
-const LIGHT_CPU:  Color32 = Color32::from_rgb(0x9f, 0x35, 0x20);
-const LIGHT_MEM:  Color32 = Color32::from_rgb(0x00, 0x65, 0x57);
-const LIGHT_GPU:  Color32 = Color32::from_rgb(0x87, 0x48, 0x36);
-const LIGHT_NET:  Color32 = Color32::from_rgb(0x00, 0x66, 0x56);
-const LIGHT_DISK: Color32 = Color32::from_rgb(0xa7, 0x2d, 0x16);
-const LIGHT_TEMP: Color32 = Color32::from_rgb(0xb2, 0x18, 0x00);
+// The metric accents (CPU, MEM, GPU, NET, DISK, TEMP) are this app's own, not vault tokens, and each theme
+// has its own six since 2026.1229.0 (the bright set; before, the dark themes shared one neon set). Each set starts
+// from the theme's `accent` and `accent_alt` hues and fills in around them, at a lightness that clears 4.5:1
+// on `bg` and `card_bg` (they are drawn as text there) with a margin. The six stay apart from each other and
+// from `warn`/`crit`, so a card going amber or red under load is a visible change. Tests pin all three rules.
 
 impl Default for Theme {
     fn default() -> Self { Self::from_id(ThemeId::default()) }
@@ -115,7 +106,7 @@ impl Default for Theme {
 impl Theme {
     pub fn from_id(id: ThemeId) -> Self {
         match id {
-            // Dark teal. Temperature lifted: the shared red is 4.32:1 on this background.
+            // Dark teal, mint accent.
             ThemeId::CoralStorm => Self {
                 bg:           Color32::from_rgb(0x07, 0x10, 0x10),
                 card_bg:      Color32::from_rgb(0x13, 0x21, 0x22),
@@ -127,18 +118,17 @@ impl Theme {
                 text_subtle:  Color32::from_rgb(0xcc, 0xba, 0xb0),
                 text_dim:     Color32::from_rgb(0x13, 0x21, 0x22),
                 accent:       Color32::from_rgb(0xd2, 0xf8, 0xdc),
-                accent_cpu:   ACCENT_CPU,
-                accent_mem:   ACCENT_MEM,
-                accent_gpu:   ACCENT_GPU,
-                accent_net:   ACCENT_NET,
-                accent_disk:  ACCENT_DISK,
-                accent_temp:  Color32::from_rgb(0xff, 0x39, 0x1b),
+                accent_cpu:   Color32::from_rgb(0x00, 0xda, 0x77),
+                accent_mem:   Color32::from_rgb(0xff, 0x81, 0xec),
+                accent_gpu:   Color32::from_rgb(0x00, 0xd2, 0xcf),
+                accent_net:   Color32::from_rgb(0xff, 0x99, 0x6e),
+                accent_disk:  Color32::from_rgb(0xb8, 0xc2, 0x00),
+                accent_temp:  Color32::from_rgb(0xbb, 0xa8, 0xff),
                 ok:           Color32::from_rgb(0xa2, 0xd3, 0xa3),
                 warn:         Color32::from_rgb(0xe3, 0xbe, 0x8c),
                 crit:         Color32::from_rgb(0xd2, 0x91, 0x90),
             },
-            // Deep green (2026-10-11b, restored 2026-12-03). Its background is the lightest of the dark
-            // themes, so the disk and temperature reds are lifted to reach 4.5:1.
+            // Deep green (2026-10-11b, restored 2026-12-03): lime accent, rose accent_alt.
             ThemeId::Shibui => Self {
                 bg:           Color32::from_rgb(0x23, 0x2a, 0x27),
                 card_bg:      Color32::from_rgb(0x19, 0x29, 0x23),
@@ -150,37 +140,37 @@ impl Theme {
                 text_subtle:  Color32::from_rgb(0x92, 0xc8, 0xa2),
                 text_dim:     Color32::from_rgb(0x19, 0x29, 0x23),
                 accent:       Color32::from_rgb(0x9a, 0xe8, 0x7c),
-                accent_cpu:   ACCENT_CPU,
-                accent_mem:   ACCENT_MEM,
-                accent_gpu:   ACCENT_GPU,
-                accent_net:   ACCENT_NET,
-                accent_disk:  Color32::from_rgb(0xff, 0x55, 0x36),
-                accent_temp:  Color32::from_rgb(0xff, 0x55, 0x3b),
+                accent_cpu:   Color32::from_rgb(0xaf, 0xc5, 0x00),
+                accent_mem:   Color32::from_rgb(0xff, 0x8c, 0xc1),
+                accent_gpu:   Color32::from_rgb(0x00, 0xd6, 0xad),
+                accent_net:   Color32::from_rgb(0xfe, 0x7c, 0xff),
+                accent_disk:  Color32::from_rgb(0x00, 0xcd, 0xea),
+                accent_temp:  Color32::from_rgb(0xd0, 0x9d, 0xff),
                 ok:           Color32::from_rgb(0x56, 0xdc, 0x5d),
                 warn:         Color32::from_rgb(0xdc, 0xb1, 0x56),
                 crit:         Color32::from_rgb(0xe5, 0x80, 0x80),
             },
-            // Neutral grey with an orchid accent. Temperature lifted to reach 4.5:1 on the panel.
-            ThemeId::Kasane => Self {
-                bg:           Color32::from_rgb(0x17, 0x18, 0x18),
-                card_bg:      Color32::from_rgb(0x22, 0x24, 0x24),
-                card_border:  Color32::from_rgb(0x6c, 0x80, 0x7f),
-                titlebar_bg:  Color32::from_rgb(0x2b, 0x2d, 0x2d),
-                hover_bg:     Color32::from_rgb(0x51, 0x3c, 0x4a),
-                border:       Color32::from_rgb(0x3a, 0x3c, 0x3c),
-                text_primary: Color32::from_rgb(0xea, 0xeb, 0xeb),
-                text_subtle:  Color32::from_rgb(0xaa, 0xb1, 0xb0),
-                text_dim:     Color32::from_rgb(0x22, 0x24, 0x24),
-                accent:       Color32::from_rgb(0xb8, 0x81, 0xa7),
-                accent_cpu:   ACCENT_CPU,
-                accent_mem:   ACCENT_MEM,
-                accent_gpu:   ACCENT_GPU,
-                accent_net:   ACCENT_NET,
-                accent_disk:  ACCENT_DISK,
-                accent_temp:  Color32::from_rgb(0xff, 0x48, 0x2b),
-                ok:           Color32::from_rgb(0x69, 0xc1, 0x7e),
-                warn:         Color32::from_rgb(0xb6, 0x95, 0x5e),
-                crit:         Color32::from_rgb(0xdc, 0xaf, 0xac),
+            // Mid greys, the lightest dark theme (vault 2026-12-20, replacing Kasane): sage accent, near-white border.
+            ThemeId::DarkRoom => Self {
+                bg:           Color32::from_rgb(0x40, 0x40, 0x40),
+                card_bg:      Color32::from_rgb(0x35, 0x35, 0x35),
+                card_border:  Color32::from_rgb(0x5b, 0x96, 0x83),
+                titlebar_bg:  Color32::from_rgb(0x2b, 0x2b, 0x2b),
+                hover_bg:     Color32::from_rgb(0x6b, 0x61, 0x6c),
+                border:       Color32::from_rgb(0xcc, 0xd1, 0xea),
+                text_primary: Color32::from_rgb(0xe5, 0xe8, 0xf7),
+                text_subtle:  Color32::from_rgb(0xb2, 0xb5, 0xc8),
+                text_dim:     Color32::from_rgb(0x35, 0x35, 0x35),
+                accent:       Color32::from_rgb(0x79, 0x91, 0x89),
+                accent_cpu:   Color32::from_rgb(0x00, 0xd7, 0xaf),
+                accent_mem:   Color32::from_rgb(0xff, 0x9f, 0xef),
+                accent_gpu:   Color32::from_rgb(0x00, 0xd0, 0xee),
+                accent_net:   Color32::from_rgb(0xff, 0xad, 0x22),
+                accent_disk:  Color32::from_rgb(0x7c, 0xd4, 0x07),
+                accent_temp:  Color32::from_rgb(0xc3, 0xb4, 0xff),
+                ok:           Color32::from_rgb(0xa6, 0xf6, 0xa8),
+                warn:         Color32::from_rgb(0xfe, 0xe0, 0xb8),
+                crit:         Color32::from_rgb(0xfe, 0xa7, 0x9f),
             },
             // The default. Sean's Sandbox palette (2026-12-14): neutral grey surfaces, pale-blue accent,
             // a bright border.
@@ -195,37 +185,38 @@ impl Theme {
                 text_subtle:  Color32::from_rgb(0xaa, 0xb1, 0xb1),
                 text_dim:     Color32::from_rgb(0x1b, 0x1d, 0x1d),
                 accent:       Color32::from_rgb(0xa8, 0xd2, 0xfe),
-                accent_cpu:   ACCENT_CPU,
-                accent_mem:   ACCENT_MEM,
-                accent_gpu:   ACCENT_GPU,
-                accent_net:   ACCENT_NET,
-                accent_disk:  ACCENT_DISK,
-                accent_temp:  Color32::from_rgb(0xff, 0x48, 0x2b), // lifted: the shared red is 4.42:1 on this panel
+                accent_cpu:   Color32::from_rgb(0x7c, 0xbd, 0xff),
+                accent_mem:   Color32::from_rgb(0xfb, 0xa1, 0x00),
+                accent_gpu:   Color32::from_rgb(0xb6, 0xaa, 0xff),
+                accent_net:   Color32::from_rgb(0xbf, 0xbf, 0x00),
+                accent_disk:  Color32::from_rgb(0x00, 0xce, 0xe7),
+                accent_temp:  Color32::from_rgb(0xff, 0x96, 0x86),
                 ok:           Color32::from_rgb(0x71, 0xbf, 0x82),
                 warn:         Color32::from_rgb(0xbf, 0xa0, 0x6d),
                 crit:         Color32::from_rgb(0xd6, 0x6e, 0x64),
             },
-            // Light. Wada combination 295: straw yellow and ultramarine (2026-12-05b).
+            // Light, the only light theme. Wada combination 200, "Moss Garden" (vault 2026-12-23b): grey stone,
+            // moss accent, carmine.
             ThemeId::Jizo => Self {
-                bg:           Color32::from_rgb(0xd9, 0xd6, 0x9c),
-                card_bg:      Color32::from_rgb(0xdf, 0xdd, 0xb6),
-                card_border:  Color32::from_rgb(0x36, 0x64, 0x8f),
-                titlebar_bg:  Color32::from_rgb(0xd9, 0xc0, 0x9f),
-                hover_bg:     Color32::from_rgb(0x99, 0xb4, 0xd0),
-                border:       Color32::from_rgb(0xc8, 0xb0, 0x91),
-                text_primary: Color32::from_rgb(0x1e, 0x0e, 0x3f),
-                text_subtle:  Color32::from_rgb(0x22, 0x50, 0x79),
-                text_dim:     Color32::from_rgb(0xdf, 0xdd, 0xb6),
-                accent:       Color32::from_rgb(0x00, 0x6e, 0xb8),
-                accent_cpu:   LIGHT_CPU,
-                accent_mem:   LIGHT_MEM,
-                accent_gpu:   LIGHT_GPU,
-                accent_net:   LIGHT_NET,
-                accent_disk:  LIGHT_DISK,
-                accent_temp:  LIGHT_TEMP,
-                ok:           Color32::from_rgb(0x00, 0x5c, 0x27),
-                warn:         Color32::from_rgb(0x6f, 0x47, 0x00),
-                crit:         Color32::from_rgb(0x61, 0x00, 0x12),
+                bg:           Color32::from_rgb(0xd8, 0xd9, 0xca),
+                card_bg:      Color32::from_rgb(0xe4, 0xe5, 0xd8),
+                card_border:  Color32::from_rgb(0x59, 0x68, 0x59),
+                titlebar_bg:  Color32::from_rgb(0xca, 0xcb, 0xbb),
+                hover_bg:     Color32::from_rgb(0x96, 0xb7, 0x95),
+                border:       Color32::from_rgb(0x7b, 0x7c, 0x6e),
+                text_primary: Color32::from_rgb(0x13, 0x18, 0x0e),
+                text_subtle:  Color32::from_rgb(0x45, 0x4c, 0x3f),
+                text_dim:     Color32::from_rgb(0xe4, 0xe5, 0xd8),
+                accent:       Color32::from_rgb(0x4b, 0x68, 0x4a),
+                accent_cpu:   Color32::from_rgb(0x00, 0x5f, 0x5e),
+                accent_mem:   Color32::from_rgb(0xad, 0x00, 0x29),
+                accent_gpu:   Color32::from_rgb(0x00, 0x57, 0x95),
+                accent_net:   Color32::from_rgb(0xa7, 0x00, 0x61),
+                accent_disk:  Color32::from_rgb(0x99, 0x00, 0x97),
+                accent_temp:  Color32::from_rgb(0x7b, 0x21, 0xbb),
+                ok:           Color32::from_rgb(0x06, 0x57, 0x1e),
+                warn:         Color32::from_rgb(0x74, 0x47, 0x00),
+                crit:         Color32::from_rgb(0x65, 0x04, 0x0f),
             },
             // Near-black with a pink accent.
             ThemeId::HotSteel => Self {
@@ -239,12 +230,12 @@ impl Theme {
                 text_subtle:  Color32::from_rgb(0xa3, 0x9c, 0x9e),
                 text_dim:     Color32::from_rgb(0x16, 0x14, 0x14),
                 accent:       Color32::from_rgb(0xdf, 0x6a, 0x92),
-                accent_cpu:   ACCENT_CPU,
-                accent_mem:   ACCENT_MEM,
-                accent_gpu:   ACCENT_GPU,
-                accent_net:   ACCENT_NET,
-                accent_disk:  ACCENT_DISK,
-                accent_temp:  ACCENT_TEMP,
+                accent_cpu:   Color32::from_rgb(0xff, 0x8f, 0xb3),
+                accent_mem:   Color32::from_rgb(0xc0, 0xbf, 0x00),
+                accent_gpu:   Color32::from_rgb(0xff, 0x97, 0x7d),
+                accent_net:   Color32::from_rgb(0x3f, 0xda, 0x50),
+                accent_disk:  Color32::from_rgb(0xf8, 0x81, 0xff),
+                accent_temp:  Color32::from_rgb(0xf4, 0xa5, 0x00),
                 ok:           Color32::from_rgb(0x79, 0xbf, 0x7d),
                 warn:         Color32::from_rgb(0xc3, 0x9e, 0x60),
                 crit:         Color32::from_rgb(0xd9, 0x70, 0x66),
@@ -261,12 +252,12 @@ impl Theme {
                 text_subtle:  Color32::from_rgb(0x95, 0xb8, 0xc1),
                 text_dim:     Color32::from_rgb(0x0b, 0x1a, 0x25),
                 accent:       Color32::from_rgb(0x80, 0xcb, 0xde),
-                accent_cpu:   ACCENT_CPU,
-                accent_mem:   ACCENT_MEM,
-                accent_gpu:   ACCENT_GPU,
-                accent_net:   ACCENT_NET,
-                accent_disk:  ACCENT_DISK,
-                accent_temp:  ACCENT_TEMP,
+                accent_cpu:   Color32::from_rgb(0x00, 0xcd, 0xef),
+                accent_mem:   Color32::from_rgb(0xff, 0x9e, 0x00),
+                accent_gpu:   Color32::from_rgb(0x7d, 0xbc, 0xff),
+                accent_net:   Color32::from_rgb(0xcd, 0xba, 0x00),
+                accent_disk:  Color32::from_rgb(0x00, 0xdb, 0x6a),
+                accent_temp:  Color32::from_rgb(0xff, 0x97, 0x82),
                 ok:           Color32::from_rgb(0x79, 0xbf, 0x7d),
                 warn:         Color32::from_rgb(0xc3, 0x9e, 0x60),
                 crit:         Color32::from_rgb(0xd9, 0x70, 0x66),
@@ -284,12 +275,12 @@ impl Theme {
                 text_subtle:  Color32::from_rgb(0x81, 0x87, 0x87),
                 text_dim:     Color32::from_rgb(0x07, 0x0f, 0x0a),
                 accent:       Color32::from_rgb(0xe9, 0xb4, 0xb7),
-                accent_cpu:   ACCENT_CPU,
-                accent_mem:   ACCENT_MEM,
-                accent_gpu:   ACCENT_GPU,
-                accent_net:   ACCENT_NET,
-                accent_disk:  ACCENT_DISK,
-                accent_temp:  ACCENT_TEMP,
+                accent_cpu:   Color32::from_rgb(0xff, 0x93, 0x9d),
+                accent_mem:   Color32::from_rgb(0xbb, 0xc1, 0x00),
+                accent_gpu:   Color32::from_rgb(0xff, 0x86, 0xdb),
+                accent_net:   Color32::from_rgb(0x27, 0xdb, 0x5a),
+                accent_disk:  Color32::from_rgb(0xd4, 0x9b, 0xff),
+                accent_temp:  Color32::from_rgb(0x00, 0xd1, 0xd5),
                 ok:           Color32::from_rgb(0x81, 0xce, 0x92),
                 warn:         Color32::from_rgb(0xd8, 0xaa, 0x70),
                 crit:         Color32::from_rgb(0xfc, 0xcd, 0xcb),
@@ -306,12 +297,12 @@ impl Theme {
                 text_subtle:  Color32::from_rgb(0xa8, 0xb2, 0xaf),
                 text_dim:     Color32::from_rgb(0x1a, 0x1d, 0x1d),
                 accent:       Color32::from_rgb(0x95, 0xe7, 0xd4),
-                accent_cpu:   ACCENT_CPU,
-                accent_mem:   ACCENT_MEM,
-                accent_gpu:   ACCENT_GPU,
-                accent_net:   ACCENT_NET,
-                accent_disk:  ACCENT_DISK,
-                accent_temp:  Color32::from_rgb(0xff, 0x48, 0x2b), // lifted: the shared red is 4.42:1 on this panel
+                accent_cpu:   Color32::from_rgb(0x00, 0xd3, 0xc7),
+                accent_mem:   Color32::from_rgb(0xff, 0x9c, 0x4c),
+                accent_gpu:   Color32::from_rgb(0x00, 0xcb, 0xfa),
+                accent_net:   Color32::from_rgb(0xdd, 0xb2, 0x00),
+                accent_disk:  Color32::from_rgb(0x4b, 0xd9, 0x49),
+                accent_temp:  Color32::from_rgb(0xff, 0x90, 0xb1),
                 ok:           Color32::from_rgb(0x85, 0xd3, 0x88),
                 warn:         Color32::from_rgb(0xbf, 0x84, 0x1e),
                 crit:         Color32::from_rgb(0xe7, 0x7e, 0x77),
@@ -328,12 +319,12 @@ impl Theme {
                 text_subtle:  Color32::from_rgb(0xb7, 0xad, 0xaa),
                 text_dim:     Color32::from_rgb(0x1f, 0x1c, 0x1b),
                 accent:       Color32::from_rgb(0xfb, 0xb9, 0x9f),
-                accent_cpu:   ACCENT_CPU,
-                accent_mem:   ACCENT_MEM,
-                accent_gpu:   ACCENT_GPU,
-                accent_net:   ACCENT_NET,
-                accent_disk:  ACCENT_DISK,
-                accent_temp:  Color32::from_rgb(0xff, 0x48, 0x2b), // lifted: the shared red is 4.42:1 on this panel
+                accent_cpu:   Color32::from_rgb(0xff, 0x9b, 0x58),
+                accent_mem:   Color32::from_rgb(0x4d, 0xd9, 0x48),
+                accent_gpu:   Color32::from_rgb(0xe2, 0xaf, 0x00),
+                accent_net:   Color32::from_rgb(0x00, 0xd1, 0xd5),
+                accent_disk:  Color32::from_rgb(0xff, 0x8e, 0xb8),
+                accent_temp:  Color32::from_rgb(0xaf, 0xc5, 0x00),
                 ok:           Color32::from_rgb(0x86, 0xd4, 0x89),
                 warn:         Color32::from_rgb(0xbf, 0x84, 0x1d),
                 crit:         Color32::from_rgb(0xe8, 0x7f, 0x78),
@@ -526,11 +517,11 @@ mod tests {
         assert!(ThemeId::ALL.contains(&ThemeId::default()));
     }
 
-    /// Cold Steel is the default in every BagPipes app (Sean, 2026-12-15, ending this app's
-    /// Terminal exception). Changing it changes what every new install and every Reset looks like.
+    /// DarkRoom is the default in every BagPipes app (vault, 2026-12-23; Cold Steel before). Changing it
+    /// changes what every new install and every Reset looks like.
     #[test]
-    fn the_default_theme_is_cold_steel() {
-        assert!(ThemeId::default() == ThemeId::ColdSteel);
+    fn the_default_theme_is_darkroom() {
+        assert!(ThemeId::default() == ThemeId::DarkRoom);
     }
 
     /// Saved `theme_id` values are variant names, so the two added themes must not rename or
@@ -541,8 +532,77 @@ mod tests {
             ("\"Terminal\"", ThemeId::Terminal),
             ("\"Washi\"", ThemeId::Washi),
             ("\"CopperSteel\"", ThemeId::CopperSteel),
+            ("\"DarkRoom\"", ThemeId::DarkRoom),
+            // DarkRoom replaced Kasane (vault 2026-12-20): a user on Kasane keeps a theme, not the default.
+            ("\"Kasane\"", ThemeId::DarkRoom),
         ] {
             assert!(serde_json::from_str::<ThemeId>(json).ok() == Some(id), "{json}");
+        }
+    }
+
+    fn metrics(t: &Theme) -> [Color32; 6] {
+        [t.accent_cpu, t.accent_mem, t.accent_gpu, t.accent_net, t.accent_disk, t.accent_temp]
+    }
+
+    /// OKLab distance, the vault's measure for "too close to tell apart" (BS-Themes `workbench::distance`).
+    fn distance(a: Color32, b: Color32) -> f64 {
+        fn oklab(c: Color32) -> [f64; 3] {
+            let lin = |v: u8| {
+                let s = f64::from(v) / 255.0;
+                if s <= 0.040_45 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+            };
+            let (r, g, b) = (lin(c.r()), lin(c.g()), lin(c.b()));
+            let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
+            let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
+            let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
+            [
+                0.210_454_255_3 * l + 0.793_617_785_0 * m - 0.004_072_046_8 * s,
+                1.977_998_495_1 * l - 2.428_592_205_0 * m + 0.450_593_709_9 * s,
+                0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766_0 * s,
+            ]
+        }
+        let (p, q) = (oklab(a), oklab(b));
+        ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
+    }
+
+    /// Each theme's six card colours can be told apart, and none is close to `warn` or `crit`, which
+    /// replace it under load: the change has to show.
+    #[test]
+    fn card_colours_are_distinct_and_clear_of_warn_and_crit() {
+        let mut failures = Vec::new();
+        for &id in ThemeId::ALL {
+            let t = Theme::from_id(id);
+            let m = metrics(&t);
+            for (i, &a) in m.iter().enumerate() {
+                for &b in &m[i + 1..] {
+                    let d = distance(a, b);
+                    if d < 0.05 {
+                        failures.push(format!("{}: two card colours {d:.3} apart", id.label()));
+                    }
+                }
+                for (name, s) in [("warn", t.warn), ("crit", t.crit)] {
+                    let d = distance(a, s);
+                    if d < 0.09 {
+                        failures.push(format!("{}: a card colour is {d:.3} from {name}", id.label()));
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// The point of per-theme card colours: no two themes share a set, as the nine dark ones did.
+    #[test]
+    fn every_theme_has_its_own_card_colours() {
+        for (i, &a) in ThemeId::ALL.iter().enumerate() {
+            for &b in &ThemeId::ALL[i + 1..] {
+                assert!(
+                    metrics(&Theme::from_id(a)) != metrics(&Theme::from_id(b)),
+                    "{} and {} share card colours",
+                    a.label(),
+                    b.label()
+                );
+            }
         }
     }
 
